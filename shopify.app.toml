@@ -9,9 +9,10 @@ application_url = "https://shopify.dev/apps/default-app-home"
 
 [access_scopes]
 # write_pixels + read_customer_events: needed to switch the web pixel on.
+# write_app_proxy: required by Shopify for any app that has an app proxy.
 # read_products: catalogue copy (next phase). Nothing here can change the store's
 # products, orders or theme.
-scopes = "read_products,write_pixels,read_customer_events"
+scopes = "read_products,write_pixels,read_customer_events,write_app_proxy"
 
 # Storefront requests to https://<store>/apps/setu-discovery/... are forwarded
 # by Shopify to <application_url>/proxy/... with a signature we verify.
