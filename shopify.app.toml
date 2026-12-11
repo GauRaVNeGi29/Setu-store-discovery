@@ -10,9 +10,10 @@ application_url = "https://shopify.dev/apps/default-app-home"
 [access_scopes]
 # write_pixels + read_customer_events: needed to switch the web pixel on.
 # write_app_proxy: required by Shopify for any app that has an app proxy.
-# read_products: catalogue copy (next phase). Nothing here can change the store's
+# read_products + read_metaobjects: catalogue copy, including the labels of
+# Shopify's material and gemstone fields. Nothing here can change the store's
 # products, orders or theme.
-scopes = "read_products,write_pixels,read_customer_events,write_app_proxy"
+scopes = "read_products,read_metaobjects,write_pixels,read_customer_events,write_app_proxy"
 
 # Storefront requests to https://<store>/apps/setu-discovery/... are forwarded
 # by Shopify to <application_url>/proxy/... with a signature we verify.
@@ -31,6 +32,11 @@ api_version = "2026-10"
   [[webhooks.subscriptions]]
   uri = "/webhooks/app/scopes_update"
   topics = [ "app/scopes_update" ]
+
+  # Every product change re-reads that product from Shopify (app/lib/catalogue/sync.server.ts).
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/products"
+  topics = [ "products/create", "products/update", "products/delete" ]
 
   # Privacy requests from Shopify: export, erase a customer, erase the shop.
   [[webhooks.subscriptions]]
