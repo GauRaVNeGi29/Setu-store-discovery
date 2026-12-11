@@ -1,0 +1,139 @@
+// Setu Store Discovery
+//
+// Phase 1: visitor behaviour tracking.
+//
+//   Visitor ──< VisitorSession ──< Event
+//
+// A visitor is one browser, known only by a random id kept in a first-party
+// cookie. Nothing here holds a name, an email address or an IP address.
+// Rows are written only for visitors whose consent let the web pixel load.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Shopify session storage (from the app template)
+// ---------------------------------------------------------------------------
+model Session {
+  id                  String    @id
+  shop                String
+  state               String
+  isOnline            Boolean   @default(false)
+  scope               String?
+  expires             DateTime?
+  accessToken         String
+  userId              BigInt?
+  firstName           String?
+  lastName            String?
+  email               String?
+  accountOwner        Boolean   @default(false)
+  locale              String?
+  collaborator        Boolean?  @default(false)
+  emailVerified       Boolean?  @default(false)
+  refreshToken        String?
+  refreshTokenExpires DateTime?
+}
+
+// ---------------------------------------------------------------------------
+// Visitors, sessions, events
+// ---------------------------------------------------------------------------
+
+/// One browser. `id` is the random UUID from the `_setu_vid` cookie.
+model Visitor {
+  shop String
+  id   String
+
+  /// Shopify's own per-browser id (event.clientId), kept as a second key.
+  clientId   String?
+  /// Shopify customer id once the visitor has been seen logged in.
+  customerId BigInt?
+
+  firstSeenAt DateTime @default(now())
+  lastSeenAt  DateTime @default(now())
+  eventCount  Int      @default(0)
+
+  /// Set when behaviour looks automated; such visitors are ignored by ranking.
+  isBot     Boolean @default(false)
+  botReason String?
+
+  sessions VisitorSession[]
+  events   Event[]
+
+  @@id([shop, id])
+  @@index([shop, customerId])
+  @@index([shop, lastSeenAt])
+}
+
+/// One visit: ends after 30 minutes without activity (the pixel starts a new id).
+model VisitorSession {
+  shop      String
+  id        String
+  visitorId String
+  visitor   Visitor @relation(fields: [shop, visitorId], references: [shop, id], onDelete: Cascade)
+
+  startedAt   DateTime @default(now())
+  lastEventAt DateTime @default(now())
+  eventCount  Int      @default(0)
+
+  landingPath String?
+  referrer    String? // origin + path only, no query string
+  utm         Json? // { source, medium, campaign, term, content }
+
+  events Event[]
+
+  @@id([shop, id])
+  @@index([shop, visitorId, startedAt])
+}
+
+/// One thing a visitor did. `id` is the pixel's event id, so a repeat delivery
+/// of the same event cannot be stored twice.
+model Event {
+  shop String
+  id   String
+
+  visitorId String
+  visitor   Visitor        @relation(fields: [shop, visitorId], references: [shop, id], onDelete: Cascade)
+  sessionId String
+  session   VisitorSession @relation(fields: [shop, sessionId], references: [shop, id], onDelete: Cascade)
+
+  name       String // page_viewed, product_viewed, setu:search_update, …
+  occurredAt DateTime // the browser's clock
+  receivedAt DateTime @default(now()) // our clock; used for scoring
+  path       String
+
+  // Pulled out of the payload so they can be indexed.
+  productId    BigInt?
+  variantId    BigInt?
+  collectionId BigInt?
+  seller       String? // vendor name, or the handle from a seller page URL
+  query        String? // cleaned search text, at most 100 characters
+
+  payload Json
+
+  @@id([shop, id])
+  @@index([shop, visitorId, receivedAt])
+  @@index([shop, name, receivedAt])
+  @@index([shop, productId, receivedAt])
+  @@index([receivedAt])
+}
+
+/// Proof that an erasure or export request was handled. Never holds the erased
+/// data: `subjectHash` is a SHA-256 of the visitor or customer id.
+model DeletionLog {
+  id          Int      @id @default(autoincrement())
+  shop        String
+  subjectType String // visitor | customer | shop
+  subjectHash String
+  reason      String // consent_withdrawn | customers/redact | shop/redact | customers/data_request | retention
+  visitors    Int      @default(0)
+  events      Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  @@index([shop, createdAt])
+}

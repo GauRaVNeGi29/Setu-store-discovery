@@ -1,0 +1,23 @@
+type = "web_pixel_extension"
+name = "setu-store-discovery-pixel"
+runtime_context = "strict"
+
+# Shopify loads this pixel only for visitors whose consent allows every purpose
+# marked true here. Building an interest profile is analytics + preferences;
+# nothing is used for advertising or passed to anyone else.
+[customer_privacy]
+analytics = true
+marketing = false
+preferences = true
+sale_of_data = "disabled"
+
+[settings]
+type = "object"
+
+[settings.fields.ingestUrl]
+name = "Ingest URL"
+description = "Address of the Setu Store Discovery server. Set by the app, not by hand."
+type = "single_line_text_field"
+validations = [
+  { name = "min", value = "1" }
+]

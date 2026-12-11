@@ -1,0 +1,45 @@
+# DEVELOPMENT app – installed only on the dev store seller-panel-dev.myshopify.com.
+# Never link or deploy this file to the live store (q0zr1f-0m.myshopify.com).
+# Run `npm run config:link` once to fill in client_id from the Dev Dashboard.
+
+client_id = "REPLACE_WITH_DEV_APP_CLIENT_ID"
+name = "Setu Store Discovery – DEV"
+embedded = true
+application_url = "https://shopify.dev/apps/default-app-home"
+
+[access_scopes]
+# write_pixels + read_customer_events: needed to switch the web pixel on.
+# read_products: catalogue copy (next phase). Nothing here can change the store's
+# products, orders or theme.
+scopes = "read_products,write_pixels,read_customer_events"
+
+# Storefront requests to https://<store>/apps/setu-discovery/... are forwarded
+# by Shopify to <application_url>/proxy/... with a signature we verify.
+[app_proxy]
+url = "/proxy"
+subpath = "setu-discovery"
+prefix = "apps"
+
+[webhooks]
+api_version = "2026-10"
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/uninstalled"
+  topics = [ "app/uninstalled" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/scopes_update"
+  topics = [ "app/scopes_update" ]
+
+  # Privacy requests from Shopify: export, erase a customer, erase the shop.
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/compliance"
+  compliance_topics = [ "customers/data_request", "customers/redact", "shop/redact" ]
+
+[auth]
+redirect_urls = [ "https://shopify.dev/apps/default-app-home/api/auth" ]
+
+[build]
+include_config_on_deploy = true
+automatically_update_urls_on_dev = true
+dev_store_url = "seller-panel-dev.myshopify.com"
