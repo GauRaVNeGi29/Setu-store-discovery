@@ -1,4 +1,5 @@
 type = "web_pixel_extension"
+uid = "a6c39483-e13a-d4f6-c74b-c1cfd9eb6b64c11729f0"
 name = "setu-store-discovery-pixel"
 runtime_context = "strict"
 

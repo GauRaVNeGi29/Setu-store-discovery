@@ -1,0 +1,4 @@
+# One line-ending style everywhere, so Windows checkouts do not show every file as changed.
+* text=auto eol=lf
+*.png binary
+*.ico binary

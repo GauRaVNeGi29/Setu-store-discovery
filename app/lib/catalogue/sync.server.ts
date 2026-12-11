@@ -20,7 +20,7 @@ const STALE_RUN_MS = 30 * 60_000;
 
 const CORE_FIELDS = `
   id handle title vendor productType status tags createdAt updatedAt
-  onlineStoreUrl totalInventory tracksInventory
+  onlineStoreUrl publishedAt totalInventory tracksInventory
   description(truncateAt: 400)
   priceRangeV2 { minVariantPrice { amount currencyCode } }
   collections(first: 20) { nodes { title } }
@@ -54,6 +54,7 @@ export type ShopifyProduct = {
   createdAt: string;
   updatedAt: string;
   onlineStoreUrl: string | null;
+  publishedAt?: string | null;
   totalInventory: number | null;
   tracksInventory: boolean | null;
   description?: string | null;
@@ -95,7 +96,10 @@ export function toRecord(node: ShopifyProduct): ProductRecord | null {
   });
   const pick = (dimension: string) => attributes.find((a) => a.dimension === dimension)!.value;
 
-  const published = Boolean(node.onlineStoreUrl);
+  // Published on the Online Store. `onlineStoreUrl` is empty on a password-protected
+  // store (every development store) even for published products, so the publish
+  // date counts too.
+  const published = Boolean(node.onlineStoreUrl || node.publishedAt);
   const inStock = node.tracksInventory === false || (node.totalInventory ?? 0) > 0;
   const price = node.priceRangeV2?.minVariantPrice;
 

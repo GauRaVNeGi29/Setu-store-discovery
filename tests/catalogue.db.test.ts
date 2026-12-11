@@ -84,6 +84,9 @@ describe("toRecord", () => {
     expect(available({})).toBe(true);
     expect(available({ status: "DRAFT" })).toBe(false);
     expect(available({ onlineStoreUrl: null })).toBe(false);
+    // A password-protected store gives no storefront address, only the publish date.
+    expect(available({ onlineStoreUrl: null, publishedAt: "2026-11-20T10:00:00Z" })).toBe(true);
+    expect(available({ onlineStoreUrl: null, publishedAt: null })).toBe(false);
     expect(available({ totalInventory: 0 })).toBe(false);
     expect(available({ totalInventory: 0, tracksInventory: false })).toBe(true); // stock not tracked
   });
