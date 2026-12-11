@@ -56,36 +56,63 @@ export const CATEGORY_OF: Record<string, string> = {
 type Rule = { value: string; pattern: RegExp };
 
 /**
- * Type rules, most specific first: the first match wins. Order matters:
- * "earrings" before "rings", "nose ring" before "rings", "hamper" before
- * "candle", "tote" before "bag", "charm bracelet" is a bracelet.
+ * A holder, stand or box *for* jewellery, glasses or keys is a home item, not
+ * the thing it holds ("Bangle Holder Stand", "Key Chain Holder").
  */
-const TYPE_RULES: Rule[] = [
+const HOLDER_RULE =
+  /\b(?:bangle|ring|ear ?ring|necklace|jewel(?:le)?ry|sunglass(?:es)?|spectacle|specs|eyeglass(?:es)?|watch|key ?chain|key)s? (?:\w+ ){0,2}(?:holders?|stands?|organi[sz]ers?|displays?|racks?)\b|\bjewel(?:le)?ry (?:box(?:es)?|cases?|trays?)\b|\bring box(?:es)?\b/;
+
+/**
+ * Type rules, most specific first: the first match wins. Order matters:
+ * "nose ring" and "earrings" before "rings", "anklet" before "bracelet",
+ * "hamper" before "candle", "duffel" before "tote" before "bag".
+ */
+const STRONG_TYPE_RULES: Rule[] = [
   { value: "Jewellery Sets", pattern: /\bjewel(?:le)?ry sets?\b|\bnecklace (?:and|&|with) earrings?\b|\bnecklace sets?\b|\bbridal sets?\b/ },
   { value: "Accessories", pattern: /\bkey ?(?:chains?|rings?)\b|\bsunglass(?:es)?\b/ },
-  { value: "Earrings", pattern: /\bear ?rings?\b|\bearings\b|\bstuds?\b|\bhuggies?\b|\bhoops?\b|\bjhumk[ai]s?\b|\bear ?cuffs?\b|\bear (?:jackets?|climbers?)\b|\bdanglers?\b/ },
   { value: "Nose Rings", pattern: /\bnose (?:rings?|pins?|studs?)\b/ },
+  { value: "Earrings", pattern: /\bear ?rings?\b|\bearings\b|\bstuds?\b|\bhuggies?\b|\bhoops?\b|\bjhumk[ai]s?\b|\bear ?cuffs?\b|\bear (?:jackets?|climbers?)\b|\bdanglers?\b/ },
   { value: "Anklets", pattern: /\banklets?\b|\bpayal\b/ },
   { value: "Bracelets", pattern: /\bbracelets?\b|\bbangles?\b|\bcuffs?\b|\barmlets?\b|\bkada\b/ },
   { value: "Brooches", pattern: /\bbrooch(?:es)?\b|\blapel pins?\b/ },
   { value: "Rings", pattern: /\brings?\b/ },
   { value: "Necklaces & Pendants", pattern: /\bnecklaces?\b|\bpendants?\b|\bchokers?\b|\blockets?\b|\bmangalsutra\b/ },
-  // Sellers add "| Gifting" to jewellery titles, so gift sets are judged only after jewellery.
   { value: "Gift Sets", pattern: /\bhampers?\b|\bgifting\b|\bgift (?:sets?|box(?:es)?|combo)\b|\bcorporate set\b|\bcombo\b|\bessentials set\b/ },
   { value: "Candles", pattern: /\bcandles?\b|\bdiyas?\b|\btealights?\b/ },
+  { value: "Bags", pattern: /\bduff(?:el|le)s?\b|\bbackpacks?\b|\bweekenders?\b/ },
   { value: "Tote Bags", pattern: /\btotes?\b/ },
-  { value: "Bags", pattern: /\bbags?\b|\bbackpacks?\b|\bduffels?\b|\bpouch(?:es)?\b|\bwallets?\b|\bclutch(?:es)?\b|\bpotli\b/ },
+  { value: "Bags", pattern: /\bbags?\b|\bpouch(?:es)?\b|\bwallets?\b|\bclutch(?:es)?\b|\bpotli\b/ },
   { value: "Journals & Notebooks", pattern: /\bjournals?\b|\bnotebooks?\b|\bdiar(?:y|ies)\b|\bbahi\b|\bplanners?\b|\bnotepads?\b/ },
-  { value: "Toys & Games", pattern: /\bpuzzles?\b|\bgames?\b|\btoys?\b|\btic tac toe\b|\bskittles\b|\bsolitaire\b|\bjigsaw\b|\btangram\b|\bbrain teasers?\b/ },
-  { value: "Personal Care", pattern: /\bcombs?\b|\bhair ?brush(?:es)?\b|\btoothbrush(?:es)?\b|\bloofah\b|\bscrubbers?\b|\bsoaps?\b|\bskin ?care\b|\bself-care\b/ },
-  { value: "Kitchen & Dining", pattern: /\bmugs?\b|\bbottles?\b|\btumblers?\b|\btrays?\b|\bcoasters?\b|\bcutlery\b|\bjuicers?\b|\bspice box\b|\bsippers?\b|\bplatters?\b|\bbowls?\b|\bspoons?\b|\bstraws?\b|\blunch ?box\b/ },
-  { value: "Desk Accessories", pattern: /\bpens?\b|\bpencils?\b|\bcalendars?\b|\bmouse ?pads?\b|\bpen ?stands?\b|\bmobile stand\b|\bdesk organi[sz]ers?\b|\bbookmarks?\b/ },
+  { value: "Toys & Games", pattern: /\bpuzzles?\b|\bgames?\b|\btoys?\b|\btic tac toe\b|\bskittles\b|\bjigsaw\b|\btangram\b|\bbrain teasers?\b|\bplaying cards?\b|\bchess\b|\bludo\b|\bcarrom\b|\bdominoes\b/ },
+  { value: "Personal Care", pattern: /(?<!honey )\bcombs?\b|\bhair ?brush(?:es)?\b|\btoothbrush(?:es)?\b|\btongue cleaners?\b|\brazors?\b|\bcotton swabs?\b|\bloofah\b|\bscrubbers?\b|\bsoaps?\b|\btowels?\b|\bskin ?care\b|\bself-care\b/ },
+  { value: "Kitchen & Dining", pattern: /\bmugs?\b|\bbottles?\b|\btumblers?\b|\btrays?\b|\bcoasters?\b|\bcutlery\b|\bjuicers?\b|\bspice box\b|\bsippers?\b|\bplatters?\b|\bplates?\b|\bbowls?\b|\bspoons?\b|\bstraws?\b|\blunch ?box\b|\b(?:wine|shot|drinking|beer) glass(?:es)?\b/ },
+  { value: "Desk Accessories", pattern: /\bpens?\b|\bpencils?\b|\bcalendars?\b|\bmouse ?pads?\b|\bstaplers?\b|\b(?:pen|mobile|phone|laptop|speaker) ?stands?\b|\bdesk organi[sz]ers?\b|\bbook ?marks?\b/ },
   { value: "Accessories", pattern: /\bluggage tags?\b|\bscar(?:f|ves)\b|\bhair (?:clips?|pins?|bands?)\b|\bscrunchies?\b|\bbelts?\b/ },
-  { value: "Home Decor", pattern: /\bwall hangings?\b|\bhangings?\b|\bdecor\b|\bpots?\b|\bplanters?\b|\bclocks?\b|\bbaskets?\b|\bashtrays?\b|\bmagnets?\b|\bdoor tags?\b|\bvases?\b|\bfigurines?\b|\bstatues?\b|\bshowpieces?\b|\bphoto frames?\b|\blanterns?\b|\bcushions?\b/ },
-  // Bare "chain" and "charm" last: a bag can have a chain strap, a bracelet can carry a charm.
+  { value: "Home Decor", pattern: /\bwall hangings?\b|\bhangings?\b|\bdecor\b|\bpots?\b|\bplanters?\b|\bclocks?\b|\bbaskets?\b|\bashtrays?\b|\bmagnets?\b|\bdoor tags?\b|\bvases?\b|\bfigurines?\b|\bstatues?\b|\bshowpieces?\b|\bphoto frames?\b|\blanterns?\b|\bcushions?\b|\btissue box(?:es)?\b|\bpegs?\b|\bchairs?\b|\btables?\b|\bstools?\b|\bhoney ?combs?\b|\bfans?\b/ },
+];
+
+/**
+ * Words that only hint at a type: a bag can have a chain strap, a bracelet can
+ * carry a charm. Used on a title only when nothing stronger was found.
+ */
+const WEAK_TYPE_RULES: Rule[] = [
   { value: "Necklaces & Pendants", pattern: /\bchains?\b/ },
   { value: "Charms & Beads", pattern: /\bcharms?\b|\bbeads?\b|\bstrands?\b|\bconnectors?\b/ },
 ];
+const ALL_TYPE_RULES: Rule[] = [...STRONG_TYPE_RULES, ...WEAK_TYPE_RULES];
+
+/**
+ * The part of a title that names the product itself: everything before the
+ * first "with", "for", "in" or "by", or a separator such as "|", " - ", "(" or ",".
+ * "Underarm Bag With Star Pendant" is a bag; "Opal Pendant in 925 Silver | Gifting"
+ * is a pendant, not a gift set.
+ */
+const QUALIFIER = /\s+[|:\-\u2010-\u2015]+\s+|[|(\[,;\uFFFD]|\s+(?:with|w\/|for|in|by)\s+/i;
+
+function headOf(title: string): string {
+  const head = (title.split(QUALIFIER)[0] ?? "").trim();
+  return head.length >= 4 ? head : title;
+}
 
 /**
  * Raw product types that the title rules cannot place (the title has no type
@@ -118,7 +145,9 @@ const MATERIAL_RULES: Rule[] = [
   { value: "Copper", pattern: /\bcopper\b/ },
   { value: "Stainless Steel", pattern: /\bstainless\b|\b316l?\b|\bsteel\b/ },
   { value: "Alloy", pattern: /\balloy\b/ },
+  { value: "Mother of Pearl", pattern: /\bmother[- ]of[- ]pearl\b/ },
   { value: "Pearl", pattern: /\bpearls?\b/ },
+  { value: "Shell", pattern: /\b(?:sea ?)?shells?\b|\babalone\b|\bcowrie\b/ },
   { value: "Bamboo", pattern: /\bbamboo\b/ },
   { value: "Cork", pattern: /\bcork\b/ },
   { value: "Coconut Shell", pattern: /\bcoconut\b/ },
@@ -145,12 +174,14 @@ const MATERIAL_SUPERSEDES: [string, string[]][] = [
   ["Silver Plated", ["Silver Tone"]],
   ["Rose Gold Plated", ["Gold Tone", "Gold Plated"]],
   ["Gold Plated", ["Gold Tone"]],
+  ["Mother of Pearl", ["Pearl", "Shell"]],
+  ["Coconut Shell", ["Shell"]],
   ["Vegan Leather", ["Leather"]],
   ["Soy Wax", ["Wax"]],
 ];
 
 const STONE_RULES: Rule[] = [
-  ["Turquoise", /\bturquoise\b/],
+  ["Turquoise", /\bturquoise\b|\bmo[hj]ave\b/],
   ["Moonstone", /\bmoonstone\b/],
   ["Rose Quartz", /\brose quartz\b|\bpink quartz\b/],
   ["Amethyst", /\bamethyst\b/],
@@ -174,8 +205,37 @@ const STONE_RULES: Rule[] = [
   ["Jasper", /\bjasper\b/],
   ["Tourmaline", /\btourmaline\b/],
   ["Aventurine", /\baventurine\b/],
+  ["Topaz", /\btopaz\b/],
+  ["Chalcedony", /\bchalcedony\b/],
+  ["Marcasite", /\bmarcasite\b/],
+  ["Iolite", /\biolite\b/],
+  ["Amber", /\bamber\b/],
+  ["Sandstone", /\bsandstone\b|\bgoldstone\b/],
+  ["Tanzanite", /\btanzanite\b/],
+  ["Kyanite", /\bkyanite\b/],
+  ["Larimar", /\blarimar\b/],
+  ["Sodalite", /\bsodalite\b/],
+  ["Prehnite", /\bprehnite\b/],
+  ["Apatite", /\bapatite\b/],
+  ["Rhodochrosite", /\brhodochrosite\b|\brhodonite\b/],
+  ["Kunzite", /\bkunzite\b/],
+  ["Hessonite", /\bhessonite\b|\bgomed\b/],
+  ["Unakite", /\bunakite\b/],
+  ["Obsidian", /\bobsidian\b/],
+  ["Hematite", /\bhematite\b/],
+  ["Howlite", /\bhowlite\b/],
+  ["Amazonite", /\bamazonite\b/],
+  ["Fluorite", /\bfluorite\b/],
+  ["Sunstone", /\bsunstone\b/],
+  ["Jade", /\bjade\b/],
+  ["Chrysoprase", /\bchrysoprase\b/],
+  ["Morganite", /\bmorganite\b/],
+  ["Spinel", /\bspinel\b/],
+  ["Alexandrite", /\balexandrite\b/],
+  ["Druzy", /\bdruzy\b/],
+  ["Diamond", /\bdiamonds?\b(?![- ](?:cut|shaped?|pattern|design))/],
   ["Quartz", /\bquartz\b/],
-  ["Cubic Zirconia", /\bcz\b|\bcubic zirconia\b|\bzircon\b|\bad stone\b/],
+  ["Cubic Zirconia", /\bcz\b|\bcubic zirconia\b|\bzircon\b|\bad stone\b|\bamerican diamonds?\b/],
   ["Moissanite", /\bmoissanite\b/],
   ["Crystal", /\bcrystals?\b|\bswarovski\b|\brhinestones?\b/],
   ["Gemstone", /\bgemstones?\b|\bbirthstones?\b|\bstones?\b/],
@@ -193,6 +253,8 @@ const STYLE_RULES: Rule[] = [
   { value: "Geometric", pattern: /\bgeometric\b|\bhexagon(?:al)?\b|\btriangle\b|\brectang(?:le|ular)\b|\bchevron\b/ },
   { value: "Celestial", pattern: /\bcelestial\b|\bmoon\b|\bstars?\b|\bsun(?:burst)?\b|\bcrescent\b|\blunar\b|\bsolar\b/ },
   { value: "Hearts", pattern: /\bhearts?\b|\bsweetheart\b/ },
+  { value: "Spiritual", pattern: /\bevil eye\b|\bchakras?\b|\bzodiac\b|\bastrolog\w*\b|\bhamsa\b|\bom\b|\bbuddha\b|\bprotection\b|\btree of life\b|(?<!criss[- ])\bcross\b(?![- ]?body)|\bceltic\b|\bpentagram\b|\byin[- ]yang\b/ },
+  { value: "Animals", pattern: /\bbutterfl(?:y|ies)\b|\bdragonfl(?:y|ies)\b|\bstarfish\b|\bbees?\b|\bbirds?\b|\bfeathers?\b|\bbunn(?:y|ies)\b|\bteddy\b|\bcats?\b(?!'?s? eye)|\bowls?\b|\belephants?\b|\bpeacocks?\b|\bdragons?\b|\bswans?\b|\bturtles?\b|\bdolphins?\b|\beagles?\b|\bpandas?\b|\breindeers?\b/ },
   { value: "Festive", pattern: /\bfestive\b|\bchristmas\b|\bsanta\b|\bvalentine'?s?\b|\bhalloween\b|\bdiwali\b|\brakhi\b/ },
   { value: "Handmade", pattern: /\bhand[- ]?(?:made|crafted|painted)\b|\bartisan\b/ },
   { value: "Eco-Friendly", pattern: /\beco[- ]?friendly\b|\bsustainable\b|\brecycled\b|\bupcycled\b|\borganic\b|\bbiodegradable\b|\bplantable\b|\bplastic[- ]free\b|\breusable\b/ },
@@ -202,9 +264,9 @@ const STYLE_RULES: Rule[] = [
 const clean = (text: string | null | undefined): string =>
   (text ?? "")
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "") // décor → decor
+    .replace(/[\u0300-\u036f]/g, "") // strip accents, so an accented "decor" still matches
     .toLowerCase()
-    .replace(/[‐-―]/g, "-") // typographic dashes
+    .replace(/[\u2010-\u2015]/g, "-") // typographic dashes
     .replace(/[^a-z0-9&'/+\- ]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -220,9 +282,17 @@ function allMatches(rules: Rule[], text: string): string[] {
   return rules.filter((rule) => rule.pattern.test(text)).map((rule) => rule.value);
 }
 
-/** The single best type for a product, and which field decided it. */
+/**
+ * The single best type for a product, and which field decided it.
+ *
+ * Checked against the full live catalogue (8,635 products, December 2026):
+ * the name at the head of the title is right far more often than Shopify's
+ * product type, which in turn is more reliable than words further along the
+ * title ("... with Star Pendant", "... for Bracelet").
+ */
 export function classifyType(product: RawProduct): { type: string; source: AttributeSource } {
   const title = clean(product.title);
+  const head = clean(headOf(product.title ?? ""));
   const rawType = clean(product.productType);
   const tags = clean((product.tags ?? []).join(" "));
 
@@ -230,19 +300,21 @@ export function classifyType(product: RawProduct): { type: string; source: Attri
   if (/\bjewel(?:le)?ry sets?\b/.test(tags) || /\bjewel(?:le)?ry sets?\b/.test(rawType)) {
     return { type: "Jewellery Sets", source: /\bjewel(?:le)?ry sets?\b/.test(rawType) ? "type" : "tags" };
   }
+  if (HOLDER_RULE.test(title)) return { type: "Home Decor", source: "title" };
 
-  const fromTitle = firstMatch(TYPE_RULES, title);
+  const fromHead = firstMatch(STRONG_TYPE_RULES, head);
+  if (fromHead) return { type: fromHead, source: "title" };
+
+  const fromRawType = firstMatch(ALL_TYPE_RULES, rawType) ?? RAW_TYPE_MAP[rawType];
+  if (fromRawType && fromRawType !== OTHER) return { type: fromRawType, source: "type" };
+
+  const fromTitle = firstMatch(STRONG_TYPE_RULES, title) ?? firstMatch(WEAK_TYPE_RULES, title);
   if (fromTitle) return { type: fromTitle, source: "title" };
 
-  const fromRawRules = firstMatch(TYPE_RULES, rawType);
-  if (fromRawRules) return { type: fromRawRules, source: "type" };
-  const mapped = RAW_TYPE_MAP[rawType];
-  if (mapped && mapped !== OTHER) return { type: mapped, source: "type" };
-
-  const fromTags = firstMatch(TYPE_RULES, tags);
+  const fromTags = firstMatch(ALL_TYPE_RULES, tags);
   if (fromTags) return { type: fromTags, source: "tags" };
 
-  const fromCollections = firstMatch(TYPE_RULES, clean((product.collections ?? []).join(" ")));
+  const fromCollections = firstMatch(ALL_TYPE_RULES, clean((product.collections ?? []).join(" ")));
   if (fromCollections) return { type: fromCollections, source: "collection" };
 
   return { type: OTHER, source: "default" };
