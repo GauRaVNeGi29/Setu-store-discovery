@@ -4,6 +4,10 @@
 //
 //   Visitor ──< VisitorSession ──< Event
 //
+// Phase 2: a copy of the catalogue with cleaned-up attributes.
+//
+//   Product ──< ProductAttribute
+//
 // A visitor is one browser, known only by a random id kept in a first-party
 // cookie. Nothing here holds a name, an email address or an IP address.
 // Rows are written only for visitors whose consent let the web pixel load.
@@ -120,6 +124,83 @@ model Event {
   @@index([shop, visitorId, receivedAt])
   @@index([shop, name, receivedAt])
   @@index([shop, productId, receivedAt])
+  @@index([receivedAt])
+}
+
+// ---------------------------------------------------------------------------
+// Catalogue copy (phase 2)
+// ---------------------------------------------------------------------------
+
+/// Our copy of one Shopify product, with the cleaned-up category and type.
+/// Shopify stays the source of truth: every row can be rebuilt by re-reading
+/// the product. Prices and images shown to visitors always come from Shopify,
+/// never from here; `minPrice` is only used to place a product in a price band.
+model Product {
+  shop String
+  id   BigInt // numeric part of gid://shopify/Product/…
+
+  handle  String
+  title   String
+  vendor  String // the seller
+  rawType String // Shopify's productType, as entered
+  status  String // ACTIVE | DRAFT | ARCHIVED | UNLISTED
+  tags    String[]
+
+  /// Published on the Online Store channel.
+  published Boolean @default(false)
+  /// Active, published and in stock (or stock not tracked): may be recommended.
+  available Boolean @default(false)
+
+  minPrice Decimal? @db.Decimal(14, 2)
+  currency String?
+
+  category String // cleaned: Jewellery, Home & Living, …
+  type     String // cleaned: Earrings, Candles, …
+
+  shopifyCreatedAt DateTime
+  shopifyUpdatedAt DateTime
+  syncedAt         DateTime @default(now())
+
+  attributes ProductAttribute[]
+
+  @@id([shop, id])
+  @@index([shop, available, category, type])
+  @@index([shop, vendor])
+  @@index([shop, syncedAt])
+}
+
+/// One cleaned attribute of a product: category, type, material, stone, style,
+/// price_band. `source` says which field it was read from.
+model ProductAttribute {
+  shop      String
+  productId BigInt
+  product   Product @relation(fields: [shop, productId], references: [shop, id], onDelete: Cascade)
+  dimension String
+  value     String
+  source    String
+
+  @@id([shop, productId, dimension, value])
+  @@index([shop, dimension, value])
+}
+
+/// One row per shop: when the catalogue was last copied in full.
+model CatalogueSync {
+  shop           String    @id
+  running        Boolean   @default(false)
+  startedAt      DateTime?
+  lastFullSyncAt DateTime?
+  lastError      String?
+  products       Int       @default(0)
+  removed        Int       @default(0)
+}
+
+/// Webhook deliveries already handled, so a repeat delivery cannot act twice.
+model WebhookEvent {
+  id         String   @id // X-Shopify-Webhook-Id
+  shop       String
+  topic      String
+  receivedAt DateTime @default(now())
+
   @@index([receivedAt])
 }
 

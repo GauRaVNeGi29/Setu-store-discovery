@@ -1,0 +1,278 @@
+/**
+ * Catalogue copy against a real Postgres and a stand-in for Shopify's Admin API.
+ * Product titles and types are real ones from the Setu Store catalogue.
+ */
+import { PrismaClient } from "@prisma/client";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { catalogueOverview } from "../app/lib/catalogue/overview.server";
+import {
+  firstDelivery,
+  fullSync,
+  recomputePriceBands,
+  syncOne,
+  toRecord,
+  type Graphql,
+  type ShopifyProduct,
+} from "../app/lib/catalogue/sync.server";
+import { deleteShop, purgeExpired } from "../app/lib/privacy.server";
+
+const db = new PrismaClient();
+const SHOP = "seller-panel-dev.myshopify.com";
+
+const product = (id: number, over: Partial<ShopifyProduct> = {}): ShopifyProduct => ({
+  id: `gid://shopify/Product/${id}`,
+  handle: `p-${id}`,
+  title: "Teardrop Turquoise Studs 925 Sterling Silver Earrings",
+  vendor: "Art Palace",
+  productType: "Stud/Post Earrings",
+  status: "ACTIVE",
+  tags: [],
+  createdAt: "2026-11-20T10:00:00Z",
+  updatedAt: "2026-12-01T10:00:00Z",
+  onlineStoreUrl: `https://setustore.com/products/p-${id}`,
+  totalInventory: 100,
+  tracksInventory: true,
+  description: "",
+  priceRangeV2: { minVariantPrice: { amount: String(1000 + id), currencyCode: "INR" } },
+  collections: { nodes: [{ title: "925 sterling silver" }] },
+  metafields: { nodes: [] },
+  ...over,
+});
+
+/** A pretend Admin API holding `products`, served 50 at a time like the real one. */
+function shopify(products: ShopifyProduct[], options: { refuseLabels?: boolean; fail?: boolean } = {}) {
+  const calls: { query: string; variables: Record<string, unknown> }[] = [];
+  const graphql: Graphql = async (query, opts) => {
+    const variables = opts?.variables ?? {};
+    calls.push({ query, variables });
+    const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
+    if (options.fail) return json({ errors: [{ message: "Internal error" }] });
+    if (options.refuseLabels && query.includes("metafields")) {
+      return json({ errors: [{ message: "Access denied for references field. Required access: `read_metaobjects` access scope." }] });
+    }
+    if (query.includes("DiscoveryProduct(")) {
+      return json({ data: { product: products.find((p) => p.id === variables.id) ?? null } });
+    }
+    const start = variables.cursor ? Number(variables.cursor) : 0;
+    const nodes = products.slice(start, start + 50);
+    const next = start + 50;
+    return json({ data: { products: { pageInfo: { hasNextPage: next < products.length, endCursor: String(next) }, nodes } } });
+  };
+  return { graphql, calls };
+}
+
+const attributes = async (id: number) =>
+  (await db.productAttribute.findMany({ where: { shop: SHOP, productId: BigInt(id) }, orderBy: [{ dimension: "asc" }, { value: "asc" }] })).map(
+    (a) => `${a.dimension}:${a.value}`,
+  );
+
+beforeEach(async () => {
+  await db.product.deleteMany();
+  await db.catalogueSync.deleteMany();
+  await db.webhookEvent.deleteMany();
+});
+afterAll(async () => {
+  await db.product.deleteMany();
+  await db.catalogueSync.deleteMany();
+  await db.webhookEvent.deleteMany();
+  await db.$disconnect();
+});
+
+describe("toRecord", () => {
+  it("marks a product available only when active, published and in stock", () => {
+    const available = (over: Partial<ShopifyProduct>) => toRecord(product(1, over))!.row.available;
+    expect(available({})).toBe(true);
+    expect(available({ status: "DRAFT" })).toBe(false);
+    expect(available({ onlineStoreUrl: null })).toBe(false);
+    expect(available({ totalInventory: 0 })).toBe(false);
+    expect(available({ totalInventory: 0, tracksInventory: false })).toBe(true); // stock not tracked
+  });
+
+  it("reads the labels of Shopify's material and gemstone fields", () => {
+    const record = toRecord(
+      product(1, {
+        title: "Aurora Earrings",
+        metafields: {
+          nodes: [
+            { namespace: "shopify", key: "jewelry-material", value: "[]", references: { nodes: [{ displayName: "Sterling silver" }] } },
+            { namespace: "shopify", key: "gemstone-type", value: "[]", references: { nodes: [{ displayName: "Amethyst" }] } },
+            { namespace: "reviews", key: "rating", value: "4.5", references: null },
+          ],
+        },
+      }),
+    )!;
+    expect(record.attributes.filter((a) => a.source === "metafield").map((a) => `${a.dimension}:${a.value}`)).toEqual([
+      "material:Sterling Silver",
+      "stone:Amethyst",
+    ]);
+  });
+
+  it("refuses a product without a readable id", () => {
+    expect(toRecord(product(1, { id: "nonsense" }))).toBeNull();
+  });
+});
+
+describe("fullSync", () => {
+  it("copies every page, with cleaned attributes", async () => {
+    const catalogue = Array.from({ length: 120 }, (_, i) => product(i + 1));
+    catalogue[0] = product(1, { title: "Gold Tone Herringbone Chain Necklace ― Minimalist Flat Snake", productType: "Rings", vendor: "Urban Store", tags: ["#koreanjewellery"] });
+    const { graphql, calls } = shopify(catalogue);
+
+    const result = await fullSync(db, graphql, SHOP);
+    expect(result).toEqual({ products: 120, removed: 0, withoutLabels: false });
+    expect(calls).toHaveLength(3); // 50 + 50 + 20
+    expect(await db.product.count({ where: { shop: SHOP } })).toBe(120);
+
+    const necklace = await db.product.findUniqueOrThrow({ where: { shop_id: { shop: SHOP, id: 1n } } });
+    expect(necklace).toMatchObject({ vendor: "Urban Store", rawType: "Rings", category: "Jewellery", type: "Necklaces & Pendants", available: true });
+    expect(await attributes(1)).toEqual([
+      "category:Jewellery",
+      "material:Gold Tone",
+      "price_band:low",
+      "style:Korean",
+      "style:Minimalist",
+      "type:Necklaces & Pendants",
+    ]);
+
+    const state = await db.catalogueSync.findUniqueOrThrow({ where: { shop: SHOP } });
+    expect(state).toMatchObject({ running: false, products: 120, removed: 0, lastError: null });
+    expect(state.lastFullSyncAt).not.toBeNull();
+  });
+
+  it("updates changed products and removes ones that no longer exist", async () => {
+    await fullSync(db, shopify([product(1), product(2), product(3)]).graphql, SHOP);
+
+    const changed = product(2, { title: "Bubble Candle", productType: "Shaped Candle", vendor: "Ashnur", totalInventory: 0 });
+    const result = await fullSync(db, shopify([product(1), changed]).graphql, SHOP);
+    expect(result).toMatchObject({ products: 2, removed: 1 });
+
+    expect(await db.product.count()).toBe(2);
+    const candle = await db.product.findUniqueOrThrow({ where: { shop_id: { shop: SHOP, id: 2n } } });
+    expect(candle).toMatchObject({ category: "Home & Living", type: "Candles", vendor: "Ashnur", available: false });
+    // Old attributes are replaced, not added to.
+    expect(await attributes(2)).toEqual(["category:Home & Living", "material:Wax", "type:Candles"]);
+    expect(await db.productAttribute.count({ where: { productId: 3n } })).toBe(0);
+  });
+
+  it("still syncs when the store has not approved reading metaobject labels", async () => {
+    const { graphql, calls } = shopify([product(1), product(2)], { refuseLabels: true });
+    const result = await fullSync(db, graphql, SHOP);
+    expect(result).toMatchObject({ products: 2, withoutLabels: true });
+    expect(calls).toHaveLength(2); // one refused, one without labels
+    expect(await db.product.count()).toBe(2);
+  });
+
+  it("records the error and leaves the existing copy alone when Shopify fails", async () => {
+    await fullSync(db, shopify([product(1)]).graphql, SHOP);
+    await expect(fullSync(db, shopify([], { fail: true }).graphql, SHOP)).rejects.toThrow("Internal error");
+    expect(await db.product.count()).toBe(1);
+    expect(await db.catalogueSync.findUniqueOrThrow({ where: { shop: SHOP } })).toMatchObject({ running: false, lastError: "Internal error" });
+  });
+
+  it("refuses to start while another sync is running, unless that one is stale", async () => {
+    const now = new Date("2026-12-11T08:00:00Z");
+    await db.catalogueSync.create({ data: { shop: SHOP, running: true, startedAt: new Date(now.getTime() - 5 * 60_000) } });
+    await expect(fullSync(db, shopify([product(1)]).graphql, SHOP, { now: () => now })).rejects.toThrow("already running");
+
+    await db.catalogueSync.update({ where: { shop: SHOP }, data: { startedAt: new Date(now.getTime() - 45 * 60_000) } });
+    await expect(fullSync(db, shopify([product(1)]).graphql, SHOP, { now: () => now })).resolves.toMatchObject({ products: 1 });
+  });
+});
+
+describe("price bands", () => {
+  it("splits each category into thirds by price, and leaves small categories as mid", async () => {
+    const earrings = Array.from({ length: 9 }, (_, i) => product(i + 1)); // prices 1001…1009
+    const candles = [10, 11].map((id) => product(id, { title: "Rose Candle", productType: "Floral Candle" }));
+    const soldOut = product(12, { totalInventory: 0 });
+    await fullSync(db, shopify([...earrings, ...candles, soldOut]).graphql, SHOP);
+
+    const bands = await db.productAttribute.findMany({ where: { dimension: "price_band" }, orderBy: { productId: "asc" } });
+    expect(bands.map((b) => `${b.productId}:${b.value}`)).toEqual([
+      "1:low", "2:low", "3:low", "4:mid", "5:mid", "6:mid", "7:high", "8:high", "9:high",
+      "10:mid", "11:mid", // only two candles: no meaningful thirds
+    ]);
+
+    await recomputePriceBands(db, SHOP); // safe to repeat
+    expect(await db.productAttribute.count({ where: { dimension: "price_band" } })).toBe(11);
+  });
+});
+
+describe("product webhooks", () => {
+  it("re-reads one product and keeps its price band", async () => {
+    await fullSync(db, shopify(Array.from({ length: 9 }, (_, i) => product(i + 1))).graphql, SHOP);
+    const edited = product(1, { title: "Turquoise Boho Ring 925 Silver Adjustable Open Band", productType: "Cocktail/Statement Ring" });
+
+    expect(await syncOne(db, shopify([edited]).graphql, SHOP, 1n)).toBe("updated");
+    expect(await attributes(1)).toEqual([
+      "category:Jewellery",
+      "material:Sterling Silver",
+      "price_band:low",
+      "stone:Turquoise",
+      "style:Boho",
+      "style:Statement", // from Shopify's product type, "Cocktail/Statement Ring"
+      "type:Rings",
+    ]);
+  });
+
+  it("removes a product Shopify no longer has", async () => {
+    await fullSync(db, shopify([product(1), product(2)]).graphql, SHOP);
+    expect(await syncOne(db, shopify([product(1)]).graphql, SHOP, 2n)).toBe("removed");
+    expect(await db.product.count()).toBe(1);
+  });
+
+  it("acts on each delivery id once", async () => {
+    expect(await firstDelivery(db, "wh-1", SHOP, "PRODUCTS_UPDATE")).toBe(true);
+    expect(await firstDelivery(db, "wh-1", SHOP, "PRODUCTS_UPDATE")).toBe(false);
+    expect(await firstDelivery(db, "wh-2", SHOP, "PRODUCTS_UPDATE")).toBe(true);
+  });
+});
+
+describe("catalogue overview", () => {
+  it("reports coverage, types, sellers and the products the rules could not place", async () => {
+    await fullSync(
+      db,
+      shopify([
+        product(1),
+        product(2, { vendor: "Urban Store", title: "Golden Knot Statement Ring", productType: "Rings" }),
+        product(3, { vendor: "Urban Store", title: "Aurora", productType: "Jewellery" }), // cannot be placed
+        product(4, { status: "DRAFT" }), // not available: ignored everywhere
+      ]).graphql,
+      SHOP,
+    );
+    const view = await catalogueOverview(db, SHOP);
+
+    expect(view).toMatchObject({ products: 4, available: 3, unplacedCount: 1 });
+    expect(view.unplaced).toEqual([{ id: "3", title: "Aurora", vendor: "Urban Store", rawType: "Jewellery" }]);
+    expect(view.sellers).toEqual([
+      { vendor: "Urban Store", products: 2, percent: 66.7 },
+      { vendor: "Art Palace", products: 1, percent: 33.3 },
+    ]);
+    const coverage = Object.fromEntries(view.coverage.map((c) => [c.dimension, c.percent]));
+    expect(coverage).toMatchObject({ category: 66.7, type: 66.7, material: 66.7, stone: 33.3, style: 33.3, price_band: 100 });
+    expect(view.types).toEqual(
+      expect.arrayContaining([
+        { category: "Jewellery", type: "Earrings", products: 1 },
+        { category: "Jewellery", type: "Rings", products: 1 },
+        { category: "Other", type: "Other", products: 1 },
+      ]),
+    );
+    expect(() => JSON.stringify(view)).not.toThrow();
+  });
+});
+
+describe("housekeeping", () => {
+  it("erasing a shop removes its catalogue copy", async () => {
+    await fullSync(db, shopify([product(1)]).graphql, SHOP);
+    await deleteShop(db, SHOP, "shop/redact");
+    expect(await db.product.count()).toBe(0);
+    expect(await db.catalogueSync.count()).toBe(0);
+    await db.deletionLog.deleteMany();
+  });
+
+  it("retention forgets old webhook delivery ids", async () => {
+    await db.webhookEvent.create({ data: { id: "old", shop: SHOP, topic: "x", receivedAt: new Date("2026-11-01T00:00:00Z") } });
+    await db.webhookEvent.create({ data: { id: "new", shop: SHOP, topic: "x", receivedAt: new Date("2026-12-10T00:00:00Z") } });
+    await purgeExpired(db, new Date("2026-12-11T00:00:00Z"));
+    expect((await db.webhookEvent.findMany()).map((w) => w.id)).toEqual(["new"]);
+  });
+});

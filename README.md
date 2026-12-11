@@ -10,7 +10,7 @@ Full research and design: https://claude.ai/artifact/4qqbiXJMa5dpaAvVegbeKN
 `seller-panel-dev.myshopify.com`. It refuses every store not listed in
 `ALLOWED_SHOPS`, and the live store (`q0zr1f-0m.myshopify.com`) is not listed.
 
-## What is built so far (phase 1: tracking)
+## What is built so far (phases 1 and 2)
 
 | Part | Where | What it does |
 | --- | --- | --- |
@@ -19,9 +19,11 @@ Full research and design: https://claude.ai/artifact/4qqbiXJMa5dpaAvVegbeKN
 | Ingest API | `app/routes/api.events.tsx`, `app/lib/ingest` | Validates, de-duplicates, drops bots, stores events |
 | Privacy | `app/lib/privacy.server.ts`, `webhooks.compliance`, `proxy.visitor`, `jobs.retention` | Erasure on request, Shopify's privacy webhooks, 90-day / 12-month retention |
 | Status page | `app/routes/app._index.tsx` | Inside Shopify admin: is the pixel on, are events arriving |
+| Catalogue copy | `app/lib/catalogue/sync.server.ts`, `webhooks.products`, `jobs.catalogue` | Copies every product from Shopify, keeps it current through webhooks and a nightly job. Read-only towards Shopify |
+| Attribute clean-up | `app/lib/catalogue/normalise.ts` | Works out category, type, material, stone and style from titles, product types, tags and Shopify's own fields. Price bands are thirds within a category |
+| Catalogue page | `app/routes/app.catalogue.tsx` | Coverage of the clean-up, products by type and seller, and the products the rules could not place |
 
-Not built yet: catalogue copy and attribute clean-up, interest scores,
-recommendations, the carousel.
+Not built yet: interest scores, recommendations, the carousel.
 
 ## First-time setup (once, on the owner's PC)
 
@@ -29,9 +31,9 @@ recommendations, the carousel.
    `setu_store_discovery_dev`. Copy `.env.example` to `.env` and paste the
    connection string into `DATABASE_URL` (direct host, keep `connect_timeout=30`).
 2. **Install.** `npm install`
-3. **Shopify app.** In the Dev Dashboard create an app named
-   "Setu Store Discovery". Then run `npm run config:link` and choose it. This
-   fills in `client_id` in `shopify.app.toml`. Keep only that one toml file.
+3. **Shopify app.** The Dev Dashboard app "Setu Store Discovery" already exists and its
+   client id is in `shopify.app.toml`. Do not run `config:link`; keep only that one toml file.
+   If `git pull` refuses because of `shopify.app.toml`, run `git checkout -- shopify.app.toml` first.
 4. **Run.** `npm run dev`, choose `seller-panel-dev`, press `p` to open the
    app and install it.
 5. **Switch on the bridge.** In the dev store: Online Store → Themes →

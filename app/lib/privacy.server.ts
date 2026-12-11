@@ -44,6 +44,10 @@ export async function deleteShop(db: PrismaClient, shop: string, reason: string)
   const events = await db.event.count({ where: { shop } });
   const { count: visitors } = await db.visitor.deleteMany({ where: { shop } });
   await db.session.deleteMany({ where: { shop } });
+  // The catalogue copy holds no personal data, but it belongs to the shop: remove it too.
+  await db.product.deleteMany({ where: { shop } });
+  await db.catalogueSync.deleteMany({ where: { shop } });
+  await db.webhookEvent.deleteMany({ where: { shop } });
   await db.deletionLog.create({ data: { shop, subjectType: "shop", subjectHash: hash(shop), reason, visitors, events } });
   return { visitors, events };
 }
@@ -76,6 +80,8 @@ export async function purgeExpired(db: PrismaClient, now: Date = new Date()): Pr
   const { count: visitors } = await db.visitor.deleteMany({
     where: { lastSeenAt: { lt: new Date(now.getTime() - VISITOR_RETENTION_DAYS * DAY_MS) } },
   });
+  // Webhook delivery ids only need to outlive Shopify's retries (a few days).
+  await db.webhookEvent.deleteMany({ where: { receivedAt: { lt: new Date(now.getTime() - 14 * DAY_MS) } } });
   if (events || visitors) {
     await db.deletionLog.create({
       data: { shop: "*", subjectType: "shop", subjectHash: hash("retention"), reason: "retention", visitors, events },
