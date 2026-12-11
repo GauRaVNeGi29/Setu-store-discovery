@@ -115,7 +115,7 @@ const ALL_TYPE_RULES: Rule[] = [...STRONG_TYPE_RULES, ...WEAK_TYPE_RULES];
  * "Underarm Bag With Star Pendant" is a bag; "Opal Pendant in 925 Silver | Gifting"
  * is a pendant, not a gift set.
  */
-const QUALIFIER = /\s+[|:\-\u2010-\u2015]+\s+|[|(\[,;\uFFFD]|\s+(?:with|w\/|for|in|by)\s+/i;
+const QUALIFIER = /\s+[|:\-\u2010-\u2015]+\s+|[|([,;\uFFFD]|\s+(?:with|w\/|for|in|by)\s+/i;
 
 function headOf(title: string): string {
   // The first part with at least two words: a lone first word is a brand ("OMID, Kids Jewelry Set").
