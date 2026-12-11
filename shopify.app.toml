@@ -1,8 +1,8 @@
 # DEVELOPMENT app – installed only on the dev store seller-panel-dev.myshopify.com.
 # Never link or deploy this file to the live store (q0zr1f-0m.myshopify.com).
-# Run `npm run config:link` once to fill in client_id from the Dev Dashboard.
+# client_id is the Dev Dashboard app "Setu Store Discovery" (a public identifier, not a secret).
 
-client_id = "REPLACE_WITH_DEV_APP_CLIENT_ID"
+client_id = "2a178f9a75717f4a3204272efdef4dd2"
 name = "Setu Store Discovery – DEV"
 embedded = true
 application_url = "https://shopify.dev/apps/default-app-home"

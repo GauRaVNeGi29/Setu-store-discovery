@@ -29,9 +29,9 @@ recommendations, the carousel.
    `setu_store_discovery_dev`. Copy `.env.example` to `.env` and paste the
    connection string into `DATABASE_URL` (direct host, keep `connect_timeout=30`).
 2. **Install.** `npm install`
-3. **Shopify app.** In the Dev Dashboard create an app named
-   "Setu Store Discovery". Then run `npm run config:link` and choose it. This
-   fills in `client_id` in `shopify.app.toml`. Keep only that one toml file.
+3. **Shopify app.** The Dev Dashboard app "Setu Store Discovery" already exists and its
+   client id is in `shopify.app.toml`. Do not run `config:link`; keep only that one toml file.
+   If `git pull` refuses because of `shopify.app.toml`, run `git checkout -- shopify.app.toml` first.
 4. **Run.** `npm run dev`, choose `seller-panel-dev`, press `p` to open the
    app and install it.
 5. **Switch on the bridge.** In the dev store: Online Store → Themes →
