@@ -56,11 +56,19 @@ export const CATEGORY_OF: Record<string, string> = {
 type Rule = { value: string; pattern: RegExp };
 
 /**
- * A holder, stand or box *for* jewellery, glasses or keys is a home item, not
- * the thing it holds ("Bangle Holder Stand", "Key Chain Holder").
+ * A holder or stand *for* jewellery, glasses or keys is a home item, not the
+ * thing it holds ("Bangle Holder Stand", "Key Chain Holder").
  */
 const HOLDER_RULE =
-  /\b(?:bangle|ring|ear ?ring|necklace|jewel(?:le)?ry|sunglass(?:es)?|spectacle|specs|eyeglass(?:es)?|watch|key ?chain|key)s? (?:\w+ ){0,2}(?:holders?|stands?|organi[sz]ers?|displays?|racks?)\b|\bjewel(?:le)?ry (?:box(?:es)?|cases?|trays?)\b|\bring box(?:es)?\b/;
+  /\b(?:bangle|ring|ear ?ring|necklace|jewel(?:le)?ry|sunglass(?:es)?|spectacle|specs|eyeglass(?:es)?|watch|key ?chain|key)s? (?:\w+ ){0,2}(?:holders?|stands?|organi[sz]ers?|displays?|racks?)\b/;
+
+/** Two or more pieces sold together: "Earrings & Pendant Set", "Necklace with Stud Earrings". */
+const JEWELLERY_SET_RULE =
+  /\bjewel(?:le)?ry sets?\b|\bnecklace (?:and|&|with) (?:\w+ )?earrings?\b|\b(?:necklace|pendant|earring|ring|bracelet)s?,? (?:and|&) (?:\w+ )?(?:necklace|pendant|earring|ring|bracelet)s? sets?\b|\bnecklace sets?\b|\bbridal sets?\b/;
+
+/** Wording that marks a gift set wherever it appears in the title. A bare "gifting" does not: sellers add it to single items. */
+const GIFT_SET_RULE =
+  /\bhampers?\b|\bgift (?:sets?|hampers?|combo)\b|\bcorporate set\b|\bgifting (?:combo|sets?|hampers?)\b|\b(?:sets?|combo|kit) - festive gifting\b/;
 
 /**
  * Type rules, most specific first: the first match wins. Order matters:
@@ -68,7 +76,7 @@ const HOLDER_RULE =
  * "hamper" before "candle", "duffel" before "tote" before "bag".
  */
 const STRONG_TYPE_RULES: Rule[] = [
-  { value: "Jewellery Sets", pattern: /\bjewel(?:le)?ry sets?\b|\bnecklace (?:and|&|with) earrings?\b|\bnecklace sets?\b|\bbridal sets?\b/ },
+  { value: "Jewellery Sets", pattern: JEWELLERY_SET_RULE },
   { value: "Accessories", pattern: /\bkey ?(?:chains?|rings?)\b|\bsunglass(?:es)?\b/ },
   { value: "Nose Rings", pattern: /\bnose (?:rings?|pins?|studs?)\b/ },
   { value: "Earrings", pattern: /\bear ?rings?\b|\bearings\b|\bstuds?\b|\bhuggies?\b|\bhoops?\b|\bjhumk[ai]s?\b|\bear ?cuffs?\b|\bear (?:jackets?|climbers?)\b|\bdanglers?\b/ },
@@ -77,15 +85,15 @@ const STRONG_TYPE_RULES: Rule[] = [
   { value: "Brooches", pattern: /\bbrooch(?:es)?\b|\blapel pins?\b/ },
   { value: "Rings", pattern: /\brings?\b/ },
   { value: "Necklaces & Pendants", pattern: /\bnecklaces?\b|\bpendants?\b|\bchokers?\b|\blockets?\b|\bmangalsutra\b/ },
-  { value: "Gift Sets", pattern: /\bhampers?\b|\bgifting\b|\bgift (?:sets?|box(?:es)?|combo)\b|\bcorporate set\b|\bcombo\b|\bessentials set\b/ },
+  { value: "Gift Sets", pattern: /\bhampers?\b|\bgifting\b|\bgift (?:sets?|box(?:es)?|combo)\b|\bcorporate set\b|\bessentials set\b/ },
   { value: "Candles", pattern: /\bcandles?\b|\bdiyas?\b|\btealights?\b/ },
   { value: "Bags", pattern: /\bduff(?:el|le)s?\b|\bbackpacks?\b|\bweekenders?\b/ },
   { value: "Tote Bags", pattern: /\btotes?\b/ },
-  { value: "Bags", pattern: /\bbags?\b|\bpouch(?:es)?\b|\bwallets?\b|\bclutch(?:es)?\b|\bpotli\b/ },
+  { value: "Bags", pattern: /\bbags?\b|\bpurses?\b|\bpouch(?:es)?\b|\bwallets?\b|\bclutch(?:es)?\b|\bpotli\b/ },
   { value: "Journals & Notebooks", pattern: /\bjournals?\b|\bnotebooks?\b|\bdiar(?:y|ies)\b|\bbahi\b|\bplanners?\b|\bnotepads?\b/ },
   { value: "Toys & Games", pattern: /\bpuzzles?\b|\bgames?\b|\btoys?\b|\btic tac toe\b|\bskittles\b|\bjigsaw\b|\btangram\b|\bbrain teasers?\b|\bplaying cards?\b|\bchess\b|\bludo\b|\bcarrom\b|\bdominoes\b/ },
   { value: "Personal Care", pattern: /(?<!honey )\bcombs?\b|\bhair ?brush(?:es)?\b|\btoothbrush(?:es)?\b|\btongue cleaners?\b|\brazors?\b|\bcotton swabs?\b|\bloofah\b|\bscrubbers?\b|\bsoaps?\b|\btowels?\b|\bskin ?care\b|\bself-care\b/ },
-  { value: "Kitchen & Dining", pattern: /\bmugs?\b|\bbottles?\b|\btumblers?\b|\btrays?\b|\bcoasters?\b|\bcutlery\b|\bjuicers?\b|\bspice box\b|\bsippers?\b|\bplatters?\b|\bplates?\b|\bbowls?\b|\bspoons?\b|\bstraws?\b|\blunch ?box\b|\b(?:wine|shot|drinking|beer) glass(?:es)?\b/ },
+  { value: "Kitchen & Dining", pattern: /\bmugs?\b|\bbottles?\b|\btumblers?\b|\btrays?\b|\bcoasters?\b|\bcutlery\b|\bjuicers?\b|\bspice box\b|\bsippers?\b|\bplatters?\b|\b(?:feeding|dinner|serving|snack) plates?\b|\bplacemats?\b|\b(?:dining|table) mats?\b|\bbowls?\b|\bspoons?\b|\bstraws?\b|\blunch ?box\b|\b(?:wine|shot|drinking|beer) glass(?:es)?\b/ },
   { value: "Desk Accessories", pattern: /\bpens?\b|\bpencils?\b|\bcalendars?\b|\bmouse ?pads?\b|\bstaplers?\b|\b(?:pen|mobile|phone|laptop|speaker) ?stands?\b|\bdesk organi[sz]ers?\b|\bbook ?marks?\b/ },
   { value: "Accessories", pattern: /\bluggage tags?\b|\bscar(?:f|ves)\b|\bhair (?:clips?|pins?|bands?)\b|\bscrunchies?\b|\bbelts?\b/ },
   { value: "Home Decor", pattern: /\bwall hangings?\b|\bhangings?\b|\bdecor\b|\bpots?\b|\bplanters?\b|\bclocks?\b|\bbaskets?\b|\bashtrays?\b|\bmagnets?\b|\bdoor tags?\b|\bvases?\b|\bfigurines?\b|\bstatues?\b|\bshowpieces?\b|\bphoto frames?\b|\blanterns?\b|\bcushions?\b|\btissue box(?:es)?\b|\bpegs?\b|\bchairs?\b|\btables?\b|\bstools?\b|\bhoney ?combs?\b|\bfans?\b/ },
@@ -110,8 +118,11 @@ const ALL_TYPE_RULES: Rule[] = [...STRONG_TYPE_RULES, ...WEAK_TYPE_RULES];
 const QUALIFIER = /\s+[|:\-\u2010-\u2015]+\s+|[|(\[,;\uFFFD]|\s+(?:with|w\/|for|in|by)\s+/i;
 
 function headOf(title: string): string {
-  const head = (title.split(QUALIFIER)[0] ?? "").trim();
-  return head.length >= 4 ? head : title;
+  // The first part with at least two words: a lone first word is a brand ("OMID, Kids Jewelry Set").
+  for (const part of title.split(QUALIFIER)) {
+    if (part && part.trim().split(/\s+/).length >= 2) return part;
+  }
+  return title;
 }
 
 /**
@@ -296,16 +307,28 @@ export function classifyType(product: RawProduct): { type: string; source: Attri
   const rawType = clean(product.productType);
   const tags = clean((product.tags ?? []).join(" "));
 
-  // A tag that says "jewellery set" is trusted over a title that only names the main piece.
-  if (/\bjewel(?:le)?ry sets?\b/.test(tags) || /\bjewel(?:le)?ry sets?\b/.test(rawType)) {
-    return { type: "Jewellery Sets", source: /\bjewel(?:le)?ry sets?\b/.test(rawType) ? "type" : "tags" };
-  }
-  if (HOLDER_RULE.test(title)) return { type: "Home Decor", source: "title" };
+  // 1. Sets. A tag or product type that says "jewellery set" is trusted over a
+  //    title that names only the main piece; so is set wording anywhere in the title.
+  if (/\bjewel(?:le)?ry sets?\b/.test(rawType)) return { type: "Jewellery Sets", source: "type" };
+  if (/\bjewel(?:le)?ry sets?\b/.test(tags)) return { type: "Jewellery Sets", source: "tags" };
+  if (JEWELLERY_SET_RULE.test(title)) return { type: "Jewellery Sets", source: "title" };
 
   const fromHead = firstMatch(STRONG_TYPE_RULES, head);
-  if (fromHead) return { type: fromHead, source: "title" };
+  const fromRawType = firstMatch(ALL_TYPE_RULES, rawType) ?? RAW_TYPE_MAP[rawType] ?? null;
+  const jewellery = (type: string | null) => type !== null && CATEGORY_OF[type] === "Jewellery";
 
-  const fromRawType = firstMatch(ALL_TYPE_RULES, rawType) ?? RAW_TYPE_MAP[rawType];
+  // 2. A stand for bangles is not a bangle, unless the seller files it as jewellery.
+  if (HOLDER_RULE.test(title) && !jewellery(fromRawType)) return { type: "Home Decor", source: "title" };
+
+  // 3. Gift sets: set wording anywhere in the title, or the seller's "Gifting"
+  //    type backed by the title. Never for a title that leads with a piece of jewellery.
+  if (!jewellery(fromHead)) {
+    if (GIFT_SET_RULE.test(title)) return { type: "Gift Sets", source: "title" };
+    if (fromRawType === "Gift Sets" && /\bgift(?:s|ing)?\b/.test(title)) return { type: "Gift Sets", source: "type" };
+  }
+
+  // 4. The head of the title, then Shopify's product type, then the rest of the title.
+  if (fromHead) return { type: fromHead, source: "title" };
   if (fromRawType && fromRawType !== OTHER) return { type: fromRawType, source: "type" };
 
   const fromTitle = firstMatch(STRONG_TYPE_RULES, title) ?? firstMatch(WEAK_TYPE_RULES, title);
