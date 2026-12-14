@@ -213,3 +213,111 @@ describe("normalise", () => {
     }
   });
 });
+
+/**
+ * Every title below is live on Setu Store and was classified wrongly, or not at
+ * all, before the rules were run against the whole catalogue export
+ * (8,635 products, December 2026). Format: title, Shopify product type, expected.
+ */
+describe("checked against the full live catalogue", () => {
+  it.each([
+    // A holder or stand is a home item, not the thing it holds
+    ["Printed Fabric key chain holder – 16 | JP-0126185", "Paper Mache & Handmade Paper Decor", "Home Decor"],
+    ["Handmade Wooden Nose Shaped Spectacle Specs Eyeglass Sunglasses Holder Stand with Black Mustache", "Wooden Toys", "Home Decor"],
+    ["Handmade Sheesham Wood 8 Rods with 6 Holding Wooden Rods Bangle Holder Stand 13.5 x 3.5 x 12 Inches - Brown", "Wooden Toys", "Home Decor"],
+    ["Handmade Wooden Nose Shaped Eyeglass Spectacle Holder Display Stand Home Decorative Red Lips", "Wooden Toys", "Home Decor"],
+    ["Elephant Lovers Gifts Wooden Spectacle Holder Table Organiser Stand for Men & Women", "Wooden Toys", "Home Decor"],
+    // The head of the title names the product; "with …", "for …" and "| …" only describe it
+    ["Y2K Polka Dot Suede Storage Bags Women Brown Slouchy Tote Drawstring Design Magnetic Buckle Underarm Bag With Star Pendant", "Tote Bags", "Tote Bags"],
+    ["Bamboo Clothes Peg with Reusable Bag | Eco Friendly Plastic Free Clothes Pin | Pack of 20", "", "Home Decor"],
+    ["Steel Straws | Reusable Straws 2 Bent + 2 Straight + 1 Cleaner + 1 Pouch | Eco friendly Straws", "", "Kitchen & Dining"],
+    ["Bamboo Cutlery | Handmade & Eco Friendly Reusable Travel Cutlery | Set of Spoon, Fork, Knife, Straws with Cleaner & Cotton Pouch", "", "Kitchen & Dining"],
+    ["Bamboo Cutlery Set with Canvas Pouch – Reusable Travel Essentials - The Bamboo Bae", "Bamboo Cutlery", "Kitchen & Dining"],
+    ["Eco Friendly Bamboo Pen | Ring | Set of 2 | Sustainable Bamboo Pen", "Gifting", "Desk Accessories"],
+    ["Silver Cubic Zirconia Bead for Bracelet", "Individual Charm/Pendant", "Charms & Beads"],
+    ["Cork Calendar | Eco-Friendly & Stylish Desk Organizer | Sustainable Cork Planner", "", "Desk Accessories"],
+    ["Paper Christmas standing Tree Honey comb with magnet coloser – 41.5 cm | JP-1025154", "Paper Mache & Handmade Paper Decor", "Home Decor"],
+    ["Optima Premium Travel Duffel Bag - Large Puffer Gym Tote with Wet Pocket", "Duffel Bags", "Bags"],
+    ["Optima Premium Waterproof Duffle Bag - Weekender & Gym Tote", "Duffel Bags", "Bags"],
+    // "Gifting" on a single product does not make it a gift set
+    ["Trader Joe's Limited-Edition Macaron-Colored Canvas Tote Bag, A Portable Mini Shopping Bag, Perfect for Holiday Gifting", "Tote Bags", "Tote Bags"],
+    ["Eco Friendly Cotton Tote Bag | Reusable Cloth Bag for Daily Use & Gifting", "", "Tote Bags"],
+    ["Bamboo Tissue Box – Sustainable Wooden Holder for Home & Office - The Bamboo Bae", "Gifting", "Home Decor"],
+    ["Bamboo Shot Glasses Set of 4 | Handmade Vodka Glasses | Unique Wooden Tequila Shot Glasses", "Gifting", "Kitchen & Dining"],
+    ["Owl Shape Bamboo Feeding Plate with Fork & Spoon - Festive Gifting The Bamboo Bae", "", "Kitchen & Dining"],
+    ["Eco-Friendly Cork Diary – A5 Hardbound Journal with 160 Pages (90 GSM) | Natural Cork Cover, Pen Holder, Elastic Closure & Bookmark | Sustainable Notebook for Work, Study & Gifting", "", "Journals & Notebooks"],
+    ["Morning Essential Kit | Neem Comb | Neem Toothbrush | Neem Tongue Cleaner | Handmade Neem Combo", "", "Personal Care"],
+    ["Bamboo Toothbrush and Tongue Cleaner with 2 Holders Combo | Oral Care Kit", "", "Personal Care"],
+    ["Playing Card Box with Two Set of Playing Cards | Combo Deal | Wooden Playing Card Box", "Wooden Toys", "Toys & Games"],
+    // … while a real set, hamper or kit still is one
+    ["Valentine Coffee Mug Duo – Bamboo Insulated Mug & Ceramic Cork Mug Gift Set", "Bamboo Mug", "Gift Sets"],
+    ["Sustainable Cork Diary Bamboo Mobile Stand & Pen - Festive Gifting by The Bamboo Bae", "Gifting", "Gift Sets"],
+    ["Plantable Stationery Kit | Plantable Notebook, Pen, and Pencil Set by The Bamboo Bae", "Gifting", "Gift Sets"],
+    ["Bamboo Tumbler, Tree Candle, and Speaker Stand - Festive Gifting by The Bamboo Bae", "", "Gift Sets"],
+    ["Cork Journal, Drinkware & Coconut Shell Candle Set - Festive Gifting by The Bamboo Bae", "", "Gift Sets"],
+    // Products the rules could not place at all
+    ["Neem Wood Tongue Cleaner | Anti Bacterial Scrapper", "", "Personal Care"],
+    ["Bamboo Razor | Shaving Razor For Men Women | Dual Edge Safety Razor", "", "Personal Care"],
+    ["Bamboo Cotton Swabs | Bamboo Earbuds | 100 Sticks - 200 Swabs | Soft and Gentle", "", "Personal Care"],
+    ["Coconut Wine Glasses | Set of 2 | Handcrafted & Natural", "", "Kitchen & Dining"],
+    ["Coconut Shot Glasses | Set of 4 | Handcrafted & Natural", "", "Kitchen & Dining"],
+    ["Natural Bamboo Sound Amplifier – Passive Acoustic Phone Speaker Stand | Handcrafted Bamboo Audio Booster with Carved Design | No Power, No Wires", "", "Desk Accessories"],
+    ["Bamboo Stapler | Eco Stationary", "", "Desk Accessories"],
+    ["Bamboo Folding Chair for Kids & Teenagers", "", "Home Decor"],
+    ["Bamboo Round Coffee Table | Minimalistic Folding Bamboo Table", "", "Home Decor"],
+    ["Printed Fabric Book mark with hanging loop – 27 | JP-0126193", "Paper Mache & Handmade Paper Decor", "Desk Accessories"],
+    ["Cork Laptop Stand | Eco-Friendly | Ergonomic Stand for Work & Study", "Cork", "Desk Accessories"],
+    // Jewellery: the specific piece wins over a looser product type, and a solitaire is not a board game
+    ["Gold Cross Nose Stud with Gemstones", "Earrings", "Nose Rings"],
+    ["Gold Hoop Nose Ring with Gemstone Accents", "Earrings", "Nose Rings"],
+    ["Silver Cross Chain Earringsj", "Earrings", "Earrings"], // seller's typing slip
+    ["Sterling Silver Adjustable Solitaire Cubic Zirconia", "Single Stone/Solitaire Ring", "Rings"],
+    ["Sterling Silver Pear Cut Cubic Zirconia Solitaire", "Individual Charm/Pendant", "Necklaces & Pendants"],
+    ["Greek Key (Meander) Gold Cuff Bracelet & Ring", "Rings", "Bracelets"],
+    ["Gemstone Cluster Beads Charms", "Pendants & Necklaces", "Charms & Beads"],
+    ["Gemstone Oval Shape Fancy Bezel Charm (RP0-60)", "Pendants & Necklaces", "Charms & Beads"],
+    // Not live yet, but the same slips would recur
+    ["Multi Gemstone Cushion Shape Bezel Set Gold Plated Handmade Adjustable New Design Fashionable Gift for Her Bangle Bracelet", "Bangle", "Bracelets"],
+    ["OMID Kundan Polki Hasli Necklace With Stud Earrings", "Earring", "Jewellery Sets"],
+    ["OMID, Traditional Punjabi Parandi Hair Accessory for Women and Girls – Multicolor Tassel Braid Extension", "Accesssories", "Accessories"],
+    ["Jute Placemats set of 2", "Home Decor", "Kitchen & Dining"],
+  ])("%s (%s) → %s", (title, productType, expected) => {
+    expect(type(title, productType)).toBe(expected);
+  });
+
+  it("keeps a product under jewellery when the seller says so but the title does not say which kind", () => {
+    const tulip = summarise(normalise(of("Elegant Red Tulip", "Jewelry", ["Selling unit: 1 piece", "Wholesale"])));
+    expect(tulip.category).toEqual(["Jewellery"]);
+    expect(tulip.type).toEqual([OTHER]);
+    expect(normalise(of("Elegant Red Tulip", "Jewelry")).find((a) => a.dimension === "category")?.source).toBe("type");
+    // The hint can also come from a tag; without one the product stays unplaced.
+    expect(summarise(normalise(of("Aurora", "", ["Fashion Jewellery"]))).category).toEqual(["Jewellery"]);
+    expect(summarise(normalise(of("Aurora", "", ["Wholesale"]))).category).toEqual([OTHER]);
+    // Silver is then a material, as on any jewellery.
+    expect(summarise(normalise(of("Silver Aurora", "Jewellery"))).material).toEqual(["Silver Tone"]);
+  });
+
+  it("does not take a gemstone cut for a cushion", () => {
+    expect(type("Cushion Cut Amethyst 925 Silver", "")).toBe(OTHER);
+    expect(type("Velvet Cushion Cover", "")).toBe("Home Decor");
+  });
+
+  it("recognises the new stones, materials and styles", () => {
+    expect(attrs("Blue Topaz Marcasite Ring 925 Silver").stone).toEqual(["Topaz", "Marcasite"]);
+    expect(attrs("Mother of Pearl Drop Earrings").material).toEqual(["Mother of Pearl"]);
+    expect(attrs("American Diamond Stud Earrings").stone).toEqual(["Cubic Zirconia"]);
+    expect(attrs("Diamond Cut Hoop Earrings").stone).toEqual([]);
+    expect(attrs("Evil Eye Charm Bracelet").style).toEqual(["Spiritual"]);
+    expect(attrs("Butterfly Pendant Necklace").style).toEqual(["Animals"]);
+    expect(attrs("Criss Cross Band Ring").style).toEqual([]);
+    expect(attrs("Cat's Eye Stone Ring").style).toEqual([]);
+  });
+});
+
+describe("limits", () => {
+  it("drops the general material before counting to six, so a specific one is never squeezed out", () => {
+    const a = attrs("Silver Plated Mother-of-Pearl Inlay Circular Pendant Necklace", "", ["Brass", "Copper", "Alloy", "Shell", "Pearl", "Enamel"]);
+    // Nine matches (title first, then tags); Silver Tone, Pearl and Shell give way, and Enamel keeps its place.
+    expect(a.material).toEqual(["Silver Plated", "Mother of Pearl", "Brass", "Copper", "Alloy", "Enamel"]);
+  });
+});

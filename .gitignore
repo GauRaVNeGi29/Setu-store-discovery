@@ -34,3 +34,6 @@ pnpm-lock.yaml
 .env.test
 
 _to_delete/
+
+# Product exports and samples dropped into the project folder. They hold prices: never commit them.
+/*.csv

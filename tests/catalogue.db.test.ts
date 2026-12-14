@@ -6,6 +6,7 @@ import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { catalogueOverview } from "../app/lib/catalogue/overview.server";
 import {
+  assignPriceBand,
   firstDelivery,
   fullSync,
   recomputePriceBands,
@@ -217,6 +218,34 @@ describe("product webhooks", () => {
     ]);
   });
 
+  it("gives a product that arrives by webhook a price band straight away", async () => {
+    const earrings = Array.from({ length: 9 }, (_, i) => product(i + 1)); // prices 1001…1009: thirds end at 1003 and 1006
+    await fullSync(db, shopify(earrings).graphql, SHOP);
+    const band = async (id: number) => (await attributes(id)).find((a) => a.startsWith("price_band:")) ?? null;
+    const arrive = async (id: number, over: Partial<ShopifyProduct>) => syncOne(db, shopify([product(id, over)]).graphql, SHOP, BigInt(id));
+    const priced = (amount: string) => ({ priceRangeV2: { minVariantPrice: { amount, currencyCode: "INR" } } });
+
+    await arrive(20, priced("400"));
+    await arrive(21, priced("1005"));
+    await arrive(22, priced("9000"));
+    expect([await band(20), await band(21), await band(22)]).toEqual(["price_band:low", "price_band:mid", "price_band:high"]);
+
+    // The first products of a category have nothing to be compared with: mid, as in a full sync.
+    await arrive(30, { title: "Rose Candle", productType: "Floral Candle", ...priced("250") });
+    expect(await band(30)).toBe("price_band:mid");
+
+    // Not available, or no price: no band, exactly as in a full sync.
+    await arrive(31, { totalInventory: 0 });
+    await arrive(32, { priceRangeV2: null });
+    expect([await band(31), await band(32)]).toEqual([null, null]);
+
+    // A price change moves the product to its new band; asking twice changes nothing.
+    await arrive(22, priced("500"));
+    expect(await band(22)).toBe("price_band:low");
+    await assignPriceBand(db, SHOP, 22n);
+    expect(await db.productAttribute.count({ where: { productId: 22n, dimension: "price_band" } })).toBe(1);
+  });
+
   it("removes a product Shopify no longer has", async () => {
     await fullSync(db, shopify([product(1), product(2)]).graphql, SHOP);
     expect(await syncOne(db, shopify([product(1)]).graphql, SHOP, 2n)).toBe("removed");
@@ -237,26 +266,33 @@ describe("catalogue overview", () => {
       shopify([
         product(1),
         product(2, { vendor: "Urban Store", title: "Golden Knot Statement Ring", productType: "Rings" }),
-        product(3, { vendor: "Urban Store", title: "Aurora", productType: "Jewellery" }), // cannot be placed
+        product(3, { vendor: "Urban Store", title: "Aurora", productType: "Jewellery" }), // jewellery, but which kind?
+        product(5, { vendor: "Ashnur", title: "Bubble Candle", productType: "Shaped Candle" }),
         product(4, { status: "DRAFT" }), // not available: ignored everywhere
       ]).graphql,
       SHOP,
     );
     const view = await catalogueOverview(db, SHOP);
 
-    expect(view).toMatchObject({ products: 4, available: 3, unplacedCount: 1 });
+    expect(view).toMatchObject({ products: 5, available: 4, unplacedCount: 1 });
     expect(view.unplaced).toEqual([{ id: "3", title: "Aurora", vendor: "Urban Store", rawType: "Jewellery" }]);
     expect(view.sellers).toEqual([
-      { vendor: "Urban Store", products: 2, percent: 66.7 },
-      { vendor: "Art Palace", products: 1, percent: 33.3 },
+      { vendor: "Urban Store", products: 2, percent: 50 },
+      { vendor: "Art Palace", products: 1, percent: 25 },
+      { vendor: "Ashnur", products: 1, percent: 25 },
     ]);
     const coverage = Object.fromEntries(view.coverage.map((c) => [c.dimension, c.percent]));
-    expect(coverage).toMatchObject({ category: 66.7, type: 66.7, material: 66.7, stone: 33.3, style: 33.3, price_band: 100 });
+    // The product filed under "Jewellery" counts for its category, not for a type.
+    expect(coverage).toMatchObject({ category: 100, type: 75, material: 75, style: 25, price_band: 100 });
+    // Stone is a share of the three jewellery products, not of all four: one of three has one.
+    expect(view.coverage.find((c) => c.dimension === "stone")).toEqual({ dimension: "stone", products: 1, of: 3, percent: 33.3 });
+    expect(view.coverage.find((c) => c.dimension === "material")).toMatchObject({ products: 3, of: 4 });
     expect(view.types).toEqual(
       expect.arrayContaining([
         { category: "Jewellery", type: "Earrings", products: 1 },
         { category: "Jewellery", type: "Rings", products: 1 },
-        { category: "Other", type: "Other", products: 1 },
+        { category: "Jewellery", type: "Other", products: 1 },
+        { category: "Home & Living", type: "Candles", products: 1 },
       ]),
     );
     expect(() => JSON.stringify(view)).not.toThrow();

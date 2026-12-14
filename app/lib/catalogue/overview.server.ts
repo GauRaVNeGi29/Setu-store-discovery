@@ -5,8 +5,12 @@ export type CatalogueOverview = {
   sync: { running: boolean; lastFullSyncAt: string | null; lastError: string | null; removed: number };
   products: number;
   available: number;
-  /** Share of available products with at least one value in each dimension, 0–100. */
-  coverage: { dimension: string; products: number; percent: number }[];
+  /**
+   * Share of available products with at least one value in each dimension, 0–100.
+   * `of` is what the share is taken of: all available products, or for stone
+   * only the jewellery, since nothing else can have one.
+   */
+  coverage: { dimension: string; products: number; of: number; percent: number }[];
   types: { category: string; type: string; products: number }[];
   sellers: { vendor: string; products: number; percent: number }[];
   topValues: { dimension: string; value: string; products: number }[];
@@ -19,10 +23,11 @@ const percent = (part: number, whole: number) => (whole ? Math.round((part / who
 
 export async function catalogueOverview(db: PrismaClient, shop: string): Promise<CatalogueOverview> {
   const where = { shop, available: true };
-  const [state, products, available, types, sellers, unplaced, unplacedCount, coverageRows, topRows] = await Promise.all([
+  const [state, products, available, jewellery, types, sellers, unplaced, unplacedCount, coverageRows, topRows] = await Promise.all([
     db.catalogueSync.findUnique({ where: { shop } }),
     db.product.count({ where: { shop } }),
     db.product.count({ where }),
+    db.product.count({ where: { ...where, category: "Jewellery" } }),
     db.product.groupBy({ by: ["category", "type"], where, _count: { _all: true } }),
     db.product.groupBy({ by: ["vendor"], where, _count: { _all: true } }),
     db.product.findMany({ where: { ...where, type: "Other" }, orderBy: { id: "desc" }, take: 25 }),
@@ -54,11 +59,10 @@ export async function catalogueOverview(db: PrismaClient, shop: string): Promise
     },
     products,
     available,
-    coverage: order.map((dimension) => ({
-      dimension,
-      products: byDimension.get(dimension) ?? 0,
-      percent: percent(byDimension.get(dimension) ?? 0, available),
-    })),
+    coverage: order.map((dimension) => {
+      const of = dimension === "stone" ? jewellery : available;
+      return { dimension, products: byDimension.get(dimension) ?? 0, of, percent: percent(byDimension.get(dimension) ?? 0, of) };
+    }),
     types: types
       .map((t) => ({ category: t.category, type: t.type, products: t._count._all }))
       .sort((a, b) => a.category.localeCompare(b.category) || b.products - a.products),
