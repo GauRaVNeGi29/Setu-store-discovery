@@ -1,8 +1,9 @@
 # Setu Store Discovery
 
 Personalised product discovery for Setu Store: tracks each visitor's browsing
-(with consent), builds an interest profile, and will show personalised product
-carousels that spread exposure across sellers.
+(with consent), builds an interest profile, and recommends products in a way
+that spreads exposure across sellers. The storefront carousels that show the
+recommendations are the next phase.
 
 Full research and design: https://claude.ai/artifact/4qqbiXJMa5dpaAvVegbeKN
 
@@ -10,7 +11,7 @@ Full research and design: https://claude.ai/artifact/4qqbiXJMa5dpaAvVegbeKN
 `seller-panel-dev.myshopify.com`. It refuses every store not listed in
 `ALLOWED_SHOPS`, and the live store (`q0zr1f-0m.myshopify.com`) is not listed.
 
-## What is built so far (phases 1 and 2)
+## What is built so far (phases 1 to 3)
 
 | Part | Where | What it does |
 | --- | --- | --- |
@@ -22,8 +23,36 @@ Full research and design: https://claude.ai/artifact/4qqbiXJMa5dpaAvVegbeKN
 | Catalogue copy | `app/lib/catalogue/sync.server.ts`, `webhooks.products`, `jobs.catalogue` | Copies every product from Shopify, keeps it current through webhooks and a nightly job. Read-only towards Shopify |
 | Attribute clean-up | `app/lib/catalogue/normalise.ts` | Works out category, type, material, stone and style from titles, product types, tags and Shopify's own fields. Price bands are thirds within a category |
 | Catalogue page | `app/routes/app.catalogue.tsx` | Coverage of the clean-up, products by type and seller, and the products the rules could not place |
+| Interest profile | `app/lib/reco/profile.ts` | Turns a visitor's events into scores per type, material, stone, style, seller, price band and search. Scores halve every 7 days; the visit in progress counts double |
+| Ranking | `app/lib/reco/rank.ts`, `app/lib/reco/config.ts` | Builds the lists: for you, similar, goes with, more from this seller, sellers you like, new, popular, related to your searches. Applies the marketplace rules (see below) |
+| Catalogue in memory | `app/lib/reco/catalogue.ts`, `catalogue.server.ts` | The catalogue copy and 30-day popularity, held in memory and refreshed every five minutes, so ranking needs no database query |
+| Recommendations API | `app/routes/proxy.recs.tsx`, `app/lib/reco/recommend.server.ts` | `/apps/setu-discovery/recs` through Shopify's app proxy. Answers with product ids in display order |
+| Recommendation log | `app/lib/reco/log.server.ts` | Records every answer and what the storefront reports as seen and clicked. Needed to measure results later |
+| Visitors pages | `app/routes/app.visitors.*` | Inside Shopify admin: recent visitors, each one's interests, and what the system would recommend to them, with the reason for every product |
 
-Not built yet: interest scores, recommendations, the carousel.
+Not built yet: the carousel on the storefront (phase 4). Until then nothing a buyer sees changes.
+
+### The marketplace rules
+
+All of these are in `app/lib/reco/config.ts` and are tested on ten scripted buyer journeys (`tests/journeys.test.ts`).
+
+- At most 2 products of one seller in the first 8 places of a list, and at most 30% of a list.
+- Personal picks take `n / (n + 5)` of a list, `n` being what is known about the visitor
+  (a product view is 1 point, a search 2, an add to cart 4, an order 8). The rest is popular and new products.
+- At least 2 of every 10 places go to categories or sellers the visitor has not touched.
+- No single type, material, stone or style fills more than 60% of a personalised list.
+- Nothing that is in the cart, was bought, was taken out of the cart in the last week,
+  or was shown three times in a week without a click.
+- A first-time visitor gets popular and new products with the sellers taking turns.
+  The order changes from day to day and between visitors.
+- The rules come before a full list: a list is left short rather than broken.
+  Only a list that would hold fewer than four products is topped up, and it is marked.
+
+### Trying the recommendations
+
+Browse the dev storefront (view products, search, add to cart), then open the app's
+**Visitors** page: the top row is you. To see the raw answer of the API, open
+`https://seller-panel-dev.myshopify.com/apps/setu-discovery/recs?placement=home` in the same browser.
 
 ## First-time setup (once, on the owner's PC)
 
@@ -54,6 +83,14 @@ status page once after every restart.
 | `npm run typecheck` | Type check |
 | `npm run lint` | Lint |
 | `npm run build` | Production build |
+
+## Where the build departs from the proposal
+
+- Interest scores are worked out from the stored events when they are needed, not
+  kept in a table that every event updates. Same formula, same results; a change to
+  the catalogue rules or to the weights applies to past behaviour at once.
+- Similar products and popularity are computed from the in-memory catalogue instead
+  of precomputed tables. At this catalogue size a request ranks in a few milliseconds.
 
 ## Rules
 

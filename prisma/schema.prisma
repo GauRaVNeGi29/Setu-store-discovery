@@ -8,6 +8,13 @@
 //
 //   Product ──< ProductAttribute
 //
+// Phase 3: a record of what was recommended, so that results can be measured.
+//
+//   RecRequest ──< RecItem
+//
+// Interest profiles are not stored: they are worked out from the events each
+// time they are needed (see app/lib/reco/profile.ts).
+//
 // A visitor is one browser, known only by a random id kept in a first-party
 // cookie. Nothing here holds a name, an email address or an IP address.
 // Rows are written only for visitors whose consent let the web pixel load.
@@ -159,6 +166,8 @@ model Product {
 
   shopifyCreatedAt DateTime
   shopifyUpdatedAt DateTime
+  /// When the product went on sale in the Online Store. Decides what counts as new.
+  publishedAt      DateTime?
   syncedAt         DateTime @default(now())
 
   attributes ProductAttribute[]
@@ -202,6 +211,48 @@ model WebhookEvent {
   receivedAt DateTime @default(now())
 
   @@index([receivedAt])
+}
+
+// ---------------------------------------------------------------------------
+// Recommendation log (phase 3)
+// ---------------------------------------------------------------------------
+
+/// One answer of the recommendations API. `id` is sent to the storefront, which
+/// reports back which of the products were seen and clicked.
+model RecRequest {
+  id   String @id
+  shop String
+
+  /// No relation on purpose: the first request of a new visitor arrives before their first event.
+  visitorId String?
+  sessionId String?
+
+  placement        String // home | product | collection | cart | search
+  contextProductId BigInt?
+  algorithm        String // version of the ranking, to compare results after a change
+  personalShare    Float    @default(0)
+  createdAt        DateTime @default(now())
+
+  items RecItem[]
+
+  @@index([shop, visitorId, createdAt])
+  @@index([createdAt])
+}
+
+/// One recommended product in one answer.
+model RecItem {
+  requestId String
+  request   RecRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  section   String // for_you | similar | …
+  position  Int
+  productId BigInt
+  source    String // personal | explore | popular | new | similar | complement | seller | search
+
+  impressedAt DateTime? // the visitor saw it
+  clickedAt   DateTime?
+
+  @@id([requestId, section, position])
+  @@index([productId])
 }
 
 /// Proof that an erasure or export request was handled. Never holds the erased

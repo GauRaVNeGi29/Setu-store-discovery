@@ -10,6 +10,7 @@ import db from "../db.server";
 import { firstDelivery, removeProduct, syncOne } from "../lib/catalogue/sync.server";
 import { isAllowedShop } from "../lib/guard.server";
 import { toId } from "../lib/ingest/schema";
+import { markCatalogueStale } from "../lib/reco/catalogue.server";
 import { authenticate } from "../shopify.server";
 
 export const action = async ({ request }: ActionFunctionArgs) => {
@@ -26,5 +27,6 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   } else if (admin) {
     await syncOne(db, admin.graphql, shop, productId);
   }
+  markCatalogueStale(shop); // recommendations pick the change up on their next request
   return new Response();
 };

@@ -12,6 +12,7 @@ import type { ActionFunctionArgs } from "react-router";
 import db from "../db.server";
 import { fullSync } from "../lib/catalogue/sync.server";
 import { allowedShops } from "../lib/guard.server";
+import { markCatalogueStale } from "../lib/reco/catalogue.server";
 import { unauthenticated } from "../shopify.server";
 
 function secretMatches(given: string | null): boolean {
@@ -31,6 +32,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       try {
         const { admin } = await unauthenticated.admin(shop);
         const result = await fullSync(db, admin.graphql, shop);
+        markCatalogueStale(shop);
         console.log(`[discovery] catalogue sync for ${shop}: ${result.products} products, ${result.removed} removed`);
       } catch (e) {
         console.error(`[discovery] catalogue sync failed for ${shop}:`, (e as Error).message);

@@ -302,6 +302,43 @@ function allMatches(rules: Rule[], text: string): string[] {
   return rules.filter((rule) => rule.pattern.test(text)).map((rule) => rule.value);
 }
 
+/** Category names as people type them in a search box or see them on a collection. */
+const CATEGORY_WORDS: [string, RegExp][] = [
+  ["Jewellery", JEWELLERY_HINT],
+  ["Home & Living", /\bhome(?: (?:and|&))? living\b|\bhome ?ware\b|\bhomeware\b/],
+  ["Stationery", /\bstationer?y\b/],
+  ["Bags", /\bbags?\b/],
+  ["Gifts", /\bgifts?\b|\bgifting\b/],
+  ["Toys & Games", /\btoys?\b|\bgames?\b/],
+  ["Personal Care", /\bpersonal care\b|\bself[- ]care\b/],
+  ["Accessories", /\baccessor(?:y|ies)\b/],
+];
+
+export type TextReading = { type: string | null; category: string | null; materials: string[]; stones: string[]; styles: string[] };
+
+/**
+ * Reads text that is not a product title: a search query, a filter value, the
+ * name of a collection. Returns whatever the rules recognise in it, so that
+ * "silver earrings" can count towards Earrings and silver.
+ */
+export function describeText(text: string | null | undefined): TextReading {
+  const t = clean(text);
+  if (!t) return { type: null, category: null, materials: [], stones: [], styles: [] };
+
+  const type = firstMatch(ALL_TYPE_RULES, t);
+  const category = type ? CATEGORY_OF[type] : (CATEGORY_WORDS.find(([, pattern]) => pattern.test(t))?.[0] ?? null);
+
+  let materials = allMatches(MATERIAL_RULES, t);
+  for (const [specific, general] of MATERIAL_SUPERSEDES) {
+    if (materials.includes(specific)) materials = materials.filter((m) => !general.includes(m));
+  }
+  let stones = allMatches(STONE_RULES, t);
+  if (stones.length > 1) stones = stones.filter((s) => s !== "Gemstone");
+  if (stones.includes("Rose Quartz")) stones = stones.filter((s) => s !== "Quartz");
+
+  return { type, category, materials, stones, styles: allMatches(STYLE_RULES, t) };
+}
+
 /**
  * The single best type for a product, and which field decided it.
  *

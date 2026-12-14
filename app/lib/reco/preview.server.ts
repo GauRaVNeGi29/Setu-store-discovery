@@ -1,0 +1,123 @@
+/**
+ * What the team's Visitors pages show: a visitor's profile and the lists the
+ * engine would give them, as plain JSON. Nothing here is logged or changes anything.
+ */
+import type { PrismaClient } from "@prisma/client";
+import { getCatalogue } from "./catalogue.server";
+import { DIMENSIONS, topValues, type Dim } from "./profile";
+import { sellerLimit, sellerSpread, type Section } from "./rank";
+import { recommendFor } from "./recommend.server";
+
+export type PreviewSection = Section & { spread: { sellers: [string, number][]; mostInFirstSlots: number; most: number; limit: number } };
+
+function withSpread(sections: Section[]): PreviewSection[] {
+  return sections.map((section) => {
+    const spread = sellerSpread(section.items);
+    return {
+      ...section,
+      spread: {
+        sellers: Object.entries(spread.sellers).sort((a, b) => b[1] - a[1]),
+        mostInFirstSlots: spread.mostInFirstSlots,
+        most: spread.most,
+        limit: sellerLimit(),
+      },
+    };
+  });
+}
+
+/** The home page as someone with no history sees it. */
+export async function newVisitorPreview(db: PrismaClient, shop: string): Promise<PreviewSection[]> {
+  const answer = await recommendFor(db, { shop, placement: "home", log: "off" });
+  return withSpread(answer.sections);
+}
+
+export type VisitorList = { id: string; firstSeenAt: string; lastSeenAt: string; events: number; isBot: boolean; loggedIn: boolean }[];
+
+export async function recentVisitors(db: PrismaClient, shop: string, take = 30): Promise<VisitorList> {
+  const visitors = await db.visitor.findMany({ where: { shop }, orderBy: { lastSeenAt: "desc" }, take });
+  return visitors.map((v) => ({
+    id: v.id,
+    firstSeenAt: v.firstSeenAt.toISOString(),
+    lastSeenAt: v.lastSeenAt.toISOString(),
+    events: v.eventCount,
+    isBot: v.isBot,
+    loggedIn: v.customerId !== null,
+  }));
+}
+
+const EVENT_LABEL: Record<string, string> = {
+  page_viewed: "Opened a page",
+  product_viewed: "Viewed a product",
+  collection_viewed: "Viewed a collection",
+  search_submitted: "Searched",
+  cart_viewed: "Opened the cart",
+  product_added_to_cart: "Added to cart",
+  product_removed_from_cart: "Removed from cart",
+  checkout_started: "Started checkout",
+  checkout_completed: "Placed an order",
+  "setu:search_update": "Typed or filtered a search",
+  "setu:collection_update": "Filtered a collection",
+  "setu:variant_selected": "Chose a variant",
+  "setu:product_clicked": "Clicked a product",
+  "setu:nav_clicked": "Clicked the menu",
+  "setu:rec_impression": "Saw recommendations",
+  "setu:rec_clicked": "Clicked a recommendation",
+};
+
+export type VisitorPreview = {
+  visitor: { id: string; firstSeenAt: string; lastSeenAt: string; events: number; isBot: boolean; loggedIn: boolean };
+  knowledge: { points: number; personalShare: number; positives: number; eventsRead: number };
+  interests: { dimension: Dim; values: { value: string; score: number }[] }[];
+  facts: { viewed: string[]; cart: string[]; purchased: string[]; searches: string[] };
+  home: PreviewSection[];
+  product: { title: string; sections: PreviewSection[] } | null;
+  activity: { at: string; what: string; detail: string }[];
+};
+
+export async function visitorPreview(db: PrismaClient, shop: string, visitorId: string): Promise<VisitorPreview | null> {
+  const visitor = await db.visitor.findUnique({ where: { shop_id: { shop, id: visitorId } } });
+  if (!visitor) return null;
+
+  const [index, home, recent] = await Promise.all([
+    getCatalogue(db, shop),
+    recommendFor(db, { shop, placement: "home", visitorId, log: "off" }),
+    db.event.findMany({ where: { shop, visitorId }, orderBy: { receivedAt: "desc" }, take: 20 }),
+  ]);
+  const { profile } = home;
+  const titleOf = (id: string) => index.byId.get(id)?.title ?? `Product ${id}`;
+
+  // The same visitor on the page of the product they looked at last.
+  const lastViewed = profile.viewed[0];
+  const onProduct = lastViewed ? await recommendFor(db, { shop, placement: "product", visitorId, productId: lastViewed, log: "off" }) : null;
+
+  return {
+    visitor: {
+      id: visitor.id,
+      firstSeenAt: visitor.firstSeenAt.toISOString(),
+      lastSeenAt: visitor.lastSeenAt.toISOString(),
+      events: visitor.eventCount,
+      isBot: visitor.isBot,
+      loggedIn: visitor.customerId !== null,
+    },
+    knowledge: {
+      points: Math.round(profile.n * 10) / 10,
+      personalShare: Math.round(profile.share * 100),
+      positives: profile.positives,
+      eventsRead: profile.events,
+    },
+    interests: DIMENSIONS.map((dimension) => ({ dimension, values: topValues(profile, dimension, 6) })).filter((row) => row.values.length > 0),
+    facts: {
+      viewed: profile.viewed.slice(0, 8).map(titleOf),
+      cart: profile.cart.map(titleOf),
+      purchased: profile.purchased.map(titleOf),
+      searches: profile.searches.slice(0, 5),
+    },
+    home: withSpread(home.sections),
+    product: onProduct && lastViewed ? { title: titleOf(lastViewed), sections: withSpread(onProduct.sections) } : null,
+    activity: recent.map((event) => ({
+      at: event.receivedAt.toISOString(),
+      what: EVENT_LABEL[event.name] ?? event.name,
+      detail: event.productId ? titleOf(String(event.productId)) : (event.query ?? event.seller ?? event.path),
+    })),
+  };
+}
