@@ -7,7 +7,7 @@
  *
  *  - Rows are filled one after another, so no product appears in two rows.
  *  - A row far down the page is filled when the visitor scrolls near it.
- *  - If the app does not answer within 2.5 seconds, the row keeps its fallback
+ *  - If the app does not answer within 4 seconds, the row keeps its fallback
  *    products or hides. Nothing here can hold up or break the page.
  *  - The visitor id is sent only if the cookie exists, and it exists only for
  *    visitors who accepted tracking. Everyone else gets the general lists.
@@ -19,7 +19,7 @@
   if (window.__setuDiscoveryRecs) return;
   window.__setuDiscoveryRecs = true;
 
-  var TIMEOUT_MS = 2500;
+  var TIMEOUT_MS = 4000;
   var shown = []; // product ids already placed in a row on this page
   var queue = [];
   var busy = false;
@@ -77,8 +77,17 @@
     return Array.prototype.slice.call(root.querySelectorAll('[data-setu-rec-item]'));
   }
 
+  // Which arrows make sense: none to go back at the start, none to go on at the end.
+  function ends(row) {
+    var track = row.querySelector('[data-track]');
+    if (!track) return;
+    row.toggleAttribute('data-at-start', track.scrollLeft < 8);
+    row.toggleAttribute('data-at-end', track.scrollLeft + track.clientWidth > track.scrollWidth - 8);
+  }
+
   function settle(row) {
     row.removeAttribute('data-loading');
+    ends(row);
     var list = cards(row);
     // Nothing to show: the row hides, except in the theme editor where the merchant must still see the block.
     row.hidden = list.length === 0 && !(window.Shopify && window.Shopify.designMode);
@@ -117,7 +126,7 @@
     var vid = cookie('_setu_vid');
     add('render', 'cards');
     add('placement', row.getAttribute('data-setu-rec'));
-    add('sections', row.getAttribute('data-list'));
+    add('list', row.getAttribute('data-list')); // not "sections": Shopify answers that word itself
     add('limit', row.getAttribute('data-limit'));
     if (vid) {
       add('vid', vid);
@@ -200,6 +209,11 @@
     if (typeof track.scrollBy === 'function') track.scrollBy({ left: distance, behavior: 'smooth' });
     else track.scrollLeft += distance;
   });
+
+  document.addEventListener('scroll', function (event) {
+    var row = event.target && event.target.closest ? event.target.closest('.setu-rec') : null;
+    if (row) ends(row);
+  }, true);
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scan);
   else scan();

@@ -8,7 +8,11 @@
  *       &collection_title=<title>            on a collection page
  *       &cart=<product ids>&exclude=<product ids>      comma-separated
  *       &sections=for_you,similar&limit=12   optional
- *       &render=cards                        answer with product cards instead of JSON (one list)
+ *       &render=cards&list=for_you           answer with product cards instead of JSON (one list)
+ *
+ * The storefront rows say `list`, never `sections`: on a storefront address Shopify
+ * reads `sections` itself (its section rendering) and answers in our place whenever
+ * our answer is Liquid.
  *
  * The JSON answer holds product ids and handles in display order. With
  * `render=cards` the answer is Liquid, which Shopify turns into product cards
@@ -53,6 +57,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const sections = (params.get("sections") ?? "").split(",").filter((key): key is SectionKey => (SECTION_KEYS as readonly string[]).includes(key));
   const limit = Number(params.get("limit"));
   const asCards = params.get("render") === "cards";
+  const list = (SECTION_KEYS as readonly string[]).includes(params.get("list") ?? "") ? (params.get("list") as SectionKey) : null;
 
   const visitorId = uuid(params.get("vid"));
   try {
@@ -69,7 +74,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       cartIds: params.has("cart") ? ids(params.get("cart")) : null,
       exclude: ids(params.get("exclude")),
       // Cards are drawn for one list at a time: the block that asked for it.
-      sections: asCards ? [sections[0] ?? DEFAULT_SECTIONS[placement][0]] : sections.length ? sections : undefined,
+      sections: asCards ? [list ?? sections[0] ?? DEFAULT_SECTIONS[placement][0]] : sections.length ? sections : undefined,
       limit: Number.isFinite(limit) && limit > 0 ? (asCards ? Math.min(limit, MAX_CARDS) : limit) : undefined,
     });
     if (asCards) {

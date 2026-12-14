@@ -1,58 +1,52 @@
-/* Setu Store Discovery – recommendation rows. Inherits the theme's fonts and colours. */
+/*
+ * Setu Store Discovery – recommendation rows.
+ * Made to sit beside the theme's own product rows: the same type styles (taken
+ * from the theme's variables, with plain values for themes that have none),
+ * tall images, cards running off the right edge.
+ */
 .setu-rec {
-  margin: 0 auto;
-  padding: 24px var(--page-margin, 16px);
-  max-width: var(--page-width, 100%);
+  --setu-rec-margin: var(--page-margin, 16px);
+  --setu-rec-gap: 4px;
+  --setu-rec-per-view: 2.2;
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 24px 0;
   box-sizing: border-box;
 }
 .setu-rec[hidden] {
   display: none;
 }
 .setu-rec__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
+  padding: 0 var(--setu-rec-margin);
+  margin-bottom: 16px;
 }
 .setu-rec__heading {
   margin: 0;
 }
-.setu-rec__arrows {
-  display: none;
-  gap: 6px;
-}
-.setu-rec__arrow {
-  width: 36px;
-  height: 36px;
-  border: 1px solid currentColor;
-  border-radius: 50%;
-  background: transparent;
-  color: inherit;
-  font-size: 20px;
-  line-height: 1;
-  cursor: pointer;
-  opacity: 0.7;
-}
-.setu-rec__arrow:hover,
-.setu-rec__arrow:focus-visible {
-  opacity: 1;
+.setu-rec__viewport {
+  position: relative;
 }
 .setu-rec__track {
   display: flex;
-  gap: 12px;
+  gap: var(--setu-rec-gap);
+  padding: 0 var(--setu-rec-margin);
   overflow-x: auto;
   scroll-snap-type: x mandatory;
-  scrollbar-width: thin;
+  scroll-padding: 0 var(--setu-rec-margin);
+  scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
-  padding-bottom: 8px;
+}
+.setu-rec__track::-webkit-scrollbar {
+  display: none;
 }
 /* The space is kept while the products load, so the page below does not jump. */
 .setu-rec[data-loading] .setu-rec__track:empty {
-  min-height: calc(45vw + 5.5em);
+  min-height: calc(100vw / var(--setu-rec-per-view) * 1.25 + 5rem);
 }
 .setu-rec__card {
-  flex: 0 0 44%;
+  flex: 0 0 calc(100% / var(--setu-rec-per-view) - var(--setu-rec-gap));
   min-width: 0;
   scroll-snap-align: start;
   display: flex;
@@ -63,9 +57,8 @@
 }
 .setu-rec__media {
   display: block;
-  aspect-ratio: 1 / 1;
+  aspect-ratio: 4 / 5;
   overflow: hidden;
-  border-radius: 6px;
   background: rgba(127, 127, 127, 0.08);
 }
 .setu-rec__image {
@@ -74,55 +67,88 @@
   height: 100%;
   object-fit: cover;
 }
+.setu-rec__title,
 .setu-rec__vendor {
-  margin-top: 4px;
-  font-size: 0.75em;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  opacity: 0.65;
+  font-family: var(--font-paragraph--family, inherit);
+  font-size: var(--font-paragraph--size, 0.875rem);
+  font-weight: var(--font-paragraph--weight, inherit);
+  line-height: var(--font-paragraph--line-height, 1.4);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.setu-rec__title {
+  padding-top: 4px;
 }
 .setu-rec--no-vendor .setu-rec__vendor {
   display: none;
 }
-.setu-rec__title {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  font-size: 0.95em;
-  line-height: 1.3;
-}
-.setu-rec__card:hover .setu-rec__title {
-  text-decoration: underline;
-}
 .setu-rec__price {
-  font-weight: 600;
+  font-family: var(--font-h6--family, inherit);
+  font-size: var(--font-h6--size, 0.75rem);
+  font-weight: var(--font-h6--weight, 500);
+  line-height: var(--font-h6--line-height, 1.1);
+  letter-spacing: var(--font-h6--letter-spacing, 0.03em);
+  text-transform: var(--font-h6--case, uppercase);
+  padding: 2px 0;
 }
-.setu-rec__price s {
-  font-weight: 400;
-  opacity: 0.6;
+.setu-rec__msrp {
+  font-size: 0.85em;
+  opacity: 0.8;
+  white-space: nowrap;
+}
+/* Arrows lie over the pictures, like the theme's; touch screens swipe instead. */
+.setu-rec__arrow {
+  display: none;
+  position: absolute;
+  top: 40%;
+  transform: translateY(-50%);
+  width: 44px;
+  height: 44px;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  cursor: pointer;
+  filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.9));
+  -webkit-appearance: none;
+  appearance: none;
+}
+.setu-rec__arrow--previous {
+  left: 8px;
+}
+.setu-rec__arrow--next {
+  right: 8px;
 }
 .setu-rec__note {
-  margin: 8px 0 0;
+  margin: 8px var(--setu-rec-margin) 0;
   font-size: 0.85em;
   opacity: 0.7;
 }
 @media (min-width: 750px) {
-  .setu-rec__arrows {
+  .setu-rec {
+    --setu-rec-margin: var(--page-margin, 40px);
+    --setu-rec-per-view: 3.3;
+    padding: 32px 0;
+  }
+  .setu-rec__arrow {
     display: flex;
   }
-  .setu-rec__card {
-    flex-basis: calc((100% - 36px) / 4);
-  }
-  .setu-rec[data-loading] .setu-rec__track:empty {
-    min-height: calc(22vw + 5.5em);
+  .setu-rec[data-loading] .setu-rec__arrow,
+  .setu-rec[data-at-start] .setu-rec__arrow--previous,
+  .setu-rec[data-at-end] .setu-rec__arrow--next {
+    display: none;
   }
 }
-@media (min-width: 1100px) {
-  .setu-rec__card {
-    flex-basis: calc((100% - 60px) / 6);
-  }
-  .setu-rec[data-loading] .setu-rec__track:empty {
-    min-height: calc(15vw + 5.5em);
+@media (min-width: 990px) {
+  .setu-rec {
+    --setu-rec-per-view: 4.35;
   }
 }

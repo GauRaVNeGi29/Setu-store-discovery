@@ -72,20 +72,24 @@
   {{ block.shopify_attributes }}
 >
   <div class="setu-rec__head">
-    <h2 class="setu-rec__heading h3" data-heading>{{ title | escape }}</h2>
-    <span class="setu-rec__arrows">
-      <button type="button" class="setu-rec__arrow" data-setu-rec-step="-1" aria-label="Previous products">&#8249;</button>
-      <button type="button" class="setu-rec__arrow" data-setu-rec-step="1" aria-label="More products">&#8250;</button>
-    </span>
+    <h2 class="setu-rec__heading h2" data-heading>{{ title | escape }}</h2>
   </div>
-  <div class="setu-rec__track" data-track>
-    {%- if fallback != blank -%}
-      {%- for product in fallback.products limit: block.settings.limit -%}
-        {%- if product.available -%}
-          {%- render 'setu-rec-card', product: product -%}
-        {%- endif -%}
-      {%- endfor -%}
-    {%- endif -%}
+  <div class="setu-rec__viewport">
+    <div class="setu-rec__track" data-track>
+      {%- if fallback != blank -%}
+        {%- for product in fallback.products limit: block.settings.limit -%}
+          {%- if product.available -%}
+            {%- render 'setu-rec-card', product: product -%}
+          {%- endif -%}
+        {%- endfor -%}
+      {%- endif -%}
+    </div>
+    <button type="button" class="setu-rec__arrow setu-rec__arrow--previous" data-setu-rec-step="-1" aria-label="Previous products">
+      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <button type="button" class="setu-rec__arrow setu-rec__arrow--next" data-setu-rec-step="1" aria-label="More products">
+      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
   </div>
   {%- if request.design_mode -%}
     <p class="setu-rec__note">Recommendations appear here for visitors. This row hides itself when there is nothing to show.</p>
