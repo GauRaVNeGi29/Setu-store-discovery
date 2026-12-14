@@ -104,8 +104,10 @@ describe("recommendation rows", () => {
 
     expect(requests).toHaveLength(2);
     expect(requests[0].pathname).toBe("/apps/setu-discovery/recs");
-    expect(Object.fromEntries(requests[0].searchParams)).toEqual({ render: "cards", placement: "home", sections: "for_you", limit: "12" });
-    expect(param(requests[1], "sections")).toBe("new");
+    expect(Object.fromEntries(requests[0].searchParams)).toEqual({ render: "cards", placement: "home", list: "for_you", limit: "12" });
+    expect(param(requests[1], "list")).toBe("new");
+    // "sections" belongs to Shopify on storefront addresses: with it, Shopify answers instead of the app.
+    for (const request of requests) for (const reserved of ["sections", "section_id", "view"]) expect(request.searchParams.has(reserved)).toBe(false);
     expect(param(requests[1], "exclude")).toBe("3,1,2"); // what the first row already shows
   });
 
@@ -128,9 +130,9 @@ describe("recommendation rows", () => {
     const cart = page({ body: renderBlock({}, { request: { page_type: "cart" }, cart: { items: [{ product_id: 5 }, { product_id: 9 }] } }), replies: [answer([1])] });
     const emptyCart = page({ body: renderBlock({}, { request: { page_type: "cart" } }), replies: [answer([1])] });
     await wait(20);
-    expect(Object.fromEntries(product.requests[0].searchParams)).toMatchObject({ placement: "product", sections: "similar", product: "7" });
-    expect(Object.fromEntries(collection.requests[0].searchParams)).toMatchObject({ placement: "collection", sections: "popular", collection_title: "Rings & Bands" });
-    expect(Object.fromEntries(cart.requests[0].searchParams)).toMatchObject({ placement: "cart", sections: "complementary", cart: "5,9" });
+    expect(Object.fromEntries(product.requests[0].searchParams)).toMatchObject({ placement: "product", list: "similar", product: "7" });
+    expect(Object.fromEntries(collection.requests[0].searchParams)).toMatchObject({ placement: "collection", list: "popular", collection_title: "Rings & Bands" });
+    expect(Object.fromEntries(cart.requests[0].searchParams)).toMatchObject({ placement: "cart", list: "complementary", cart: "5,9" });
     expect(emptyCart.requests[0].searchParams.get("cart")).toBe(""); // "the cart is empty" is different from not saying
   });
 
@@ -156,12 +158,14 @@ describe("recommendation rows", () => {
     expect(param(requests[1], "exclude")).toBe("4,5");
   });
 
-  it("gives up after 2.5 seconds, moves on to the next row, and ignores an answer that comes too late", async () => {
+  it("gives up after 4 seconds, moves on to the next row, and ignores an answer that comes too late", async () => {
     const { rows, ids, requests, arrive } = page({ body: renderBlock() + renderBlock({ list: "new" }), replies: ["late", answer([9])] });
     await wait(20);
     expect(requests).toHaveLength(1); // the second row waits its turn
     expect(rows()[0].hidden).toBe(false); // its space is kept while it loads
     await wait(2600);
+    expect(rows()[0].hidden).toBe(false); // slow, but still in time
+    await wait(1500);
     expect(rows()[0].hidden).toBe(true);
     expect(requests).toHaveLength(2);
     expect(ids(rows()[1])).toEqual(["9"]);
@@ -169,7 +173,7 @@ describe("recommendation rows", () => {
     await wait(20);
     expect(rows()[0].hidden).toBe(true);
     expect(ids(rows()[0])).toEqual([]);
-  }, 6000);
+  }, 8000);
 
   it("loads a row only when the visitor scrolls near it", async () => {
     const { requests, rows, reveal, watchers, ids } = page({ body: renderBlock() + renderBlock({ list: "new" }), replies: [answer([1]), answer([2])], observers: true });
@@ -179,7 +183,7 @@ describe("recommendation rows", () => {
     reveal([rows()[1]]); // the lower row first: whichever comes into view
     await wait(20);
     expect(requests).toHaveLength(1);
-    expect(param(requests[0], "sections")).toBe("new");
+    expect(param(requests[0], "list")).toBe("new");
     reveal([rows()[0]]);
     await wait(20);
     expect(ids(rows()[0])).toEqual(["2"]); // second reply
@@ -241,6 +245,23 @@ describe("recommendation rows", () => {
     press("1");
     press("-1");
     expect(moves).toEqual([800, -800]);
+  });
+
+  it("offers only the arrows that lead somewhere", async () => {
+    const { window, rows } = page({ body: renderBlock(), replies: [answer([1, 2, 3, 4, 5, 6])] });
+    await wait(20);
+    const row = rows()[0];
+    const track = row.querySelector<HTMLElement>("[data-track]")!;
+    Object.defineProperty(track, "clientWidth", { value: 1000 });
+    Object.defineProperty(track, "scrollWidth", { value: 2500 });
+    const at = (left: number) => {
+      track.scrollLeft = left;
+      track.dispatchEvent(new window.Event("scroll"));
+      return [row.hasAttribute("data-at-start"), row.hasAttribute("data-at-end")];
+    };
+    expect(at(0)).toEqual([true, false]);
+    expect(at(700)).toEqual([false, false]);
+    expect(at(1500)).toEqual([false, true]);
   });
 
   it("stays visible in the theme editor when empty, and picks up a block added there", async () => {
