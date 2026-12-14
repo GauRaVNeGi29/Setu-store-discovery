@@ -70,6 +70,12 @@ const JEWELLERY_SET_RULE =
 const GIFT_SET_RULE =
   /\bhampers?\b|\bgift (?:sets?|hampers?|combo)\b|\bcorporate set\b|\bgifting (?:combo|sets?|hampers?)\b|\b(?:sets?|combo|kit) - festive gifting\b/;
 
+/** The seller's festive range: a hamper when the words before it name two or more kinds of product. */
+const FESTIVE_GIFTING = /\s-\sfestive gifting\b/;
+
+/** The seller filed the product under jewellery without saying which kind. */
+const JEWELLERY_HINT = /\bjewel(?:le)?ry\b/;
+
 /**
  * Type rules, most specific first: the first match wins. Order matters:
  * "nose ring" and "earrings" before "rings", "anklet" before "bracelet",
@@ -96,16 +102,17 @@ const STRONG_TYPE_RULES: Rule[] = [
   { value: "Kitchen & Dining", pattern: /\bmugs?\b|\bbottles?\b|\btumblers?\b|\btrays?\b|\bcoasters?\b|\bcutlery\b|\bjuicers?\b|\bspice box\b|\bsippers?\b|\bplatters?\b|\b(?:feeding|dinner|serving|snack) plates?\b|\bplacemats?\b|\b(?:dining|table) mats?\b|\bbowls?\b|\bspoons?\b|\bstraws?\b|\blunch ?box\b|\b(?:wine|shot|drinking|beer) glass(?:es)?\b/ },
   { value: "Desk Accessories", pattern: /\bpens?\b|\bpencils?\b|\bcalendars?\b|\bmouse ?pads?\b|\bstaplers?\b|\b(?:pen|mobile|phone|laptop|speaker) ?stands?\b|\bdesk organi[sz]ers?\b|\bbook ?marks?\b/ },
   { value: "Accessories", pattern: /\bluggage tags?\b|\bscar(?:f|ves)\b|\bhair (?:clips?|pins?|bands?)\b|\bscrunchies?\b|\bbelts?\b/ },
-  { value: "Home Decor", pattern: /\bwall hangings?\b|\bhangings?\b|\bdecor\b|\bpots?\b|\bplanters?\b|\bclocks?\b|\bbaskets?\b|\bashtrays?\b|\bmagnets?\b|\bdoor tags?\b|\bvases?\b|\bfigurines?\b|\bstatues?\b|\bshowpieces?\b|\bphoto frames?\b|\blanterns?\b|\bcushions?\b|\btissue box(?:es)?\b|\bpegs?\b|\bchairs?\b|\btables?\b|\bstools?\b|\bhoney ?combs?\b|\bfans?\b/ },
+  { value: "Home Decor", pattern: /\bwall hangings?\b|\bhangings?\b|\bdecor\b|\bpots?\b|\bplanters?\b|\bclocks?\b|\bbaskets?\b|\bashtrays?\b|\bmagnets?\b|\bdoor tags?\b|\bvases?\b|\bfigurines?\b|\bstatues?\b|\bshowpieces?\b|\bphoto frames?\b|\blanterns?\b|\bcushions?\b(?! (?:cut|shaped?))|\btissue box(?:es)?\b|\bpegs?\b|\bchairs?\b|\btables?\b|\bstools?\b|\bhoney ?combs?\b|\bfans?\b/ },
 ];
 
 /**
  * Words that only hint at a type: a bag can have a chain strap, a bracelet can
  * carry a charm. Used on a title only when nothing stronger was found.
  */
+const CHARM_RULE = /\bcharms?\b|\bbeads?\b|\bstrands?\b|\bconnectors?\b/;
 const WEAK_TYPE_RULES: Rule[] = [
   { value: "Necklaces & Pendants", pattern: /\bchains?\b/ },
-  { value: "Charms & Beads", pattern: /\bcharms?\b|\bbeads?\b|\bstrands?\b|\bconnectors?\b/ },
+  { value: "Charms & Beads", pattern: CHARM_RULE },
 ];
 const ALL_TYPE_RULES: Rule[] = [...STRONG_TYPE_RULES, ...WEAK_TYPE_RULES];
 
@@ -118,8 +125,10 @@ const ALL_TYPE_RULES: Rule[] = [...STRONG_TYPE_RULES, ...WEAK_TYPE_RULES];
 const QUALIFIER = /\s+[|:\-\u2010-\u2015]+\s+|[|([,;\uFFFD]|\s+(?:with|w\/|for|in|by)\s+/i;
 
 function headOf(title: string): string {
+  // An aside in brackets is not the name: "Greek Key (Meander) Gold Cuff Bracelet".
+  const plain = title.replace(/\([^()]*\)/g, " ");
   // The first part with at least two words: a lone first word is a brand ("OMID, Kids Jewelry Set").
-  for (const part of title.split(QUALIFIER)) {
+  for (const part of plain.split(QUALIFIER)) {
     if (part && part.trim().split(/\s+/).length >= 2) return part;
   }
   return title;
@@ -325,10 +334,21 @@ export function classifyType(product: RawProduct): { type: string; source: Attri
   if (!jewellery(fromHead)) {
     if (GIFT_SET_RULE.test(title)) return { type: "Gift Sets", source: "title" };
     if (fromRawType === "Gift Sets" && /\bgift(?:s|ing)?\b/.test(title)) return { type: "Gift Sets", source: "type" };
+    // "Tumbler, Tree Candle and Speaker Stand - Festive Gifting" is a hamper;
+    // "Feeding Plate with Fork & Spoon - Festive Gifting" is one product.
+    if (FESTIVE_GIFTING.test(title)) {
+      const kinds = allMatches(STRONG_TYPE_RULES, title.split(FESTIVE_GIFTING)[0]).filter((kind) => kind !== "Gift Sets");
+      if (new Set(kinds).size >= 2) return { type: "Gift Sets", source: "title" };
+    }
   }
 
   // 4. The head of the title, then Shopify's product type, then the rest of the title.
-  if (fromHead) return { type: fromHead, source: "title" };
+  //    A seller who files a product as a bangle is not overruled by a stray word
+  //    such as "cushion" (a gemstone cut) at the head of the title.
+  if (fromHead && !(jewellery(fromRawType) && !jewellery(fromHead))) return { type: fromHead, source: "title" };
+  //    A head that names a charm or a bead is one, even when filed with pendants.
+  const pendantLike = fromRawType === null || fromRawType === OTHER || fromRawType === "Necklaces & Pendants" || fromRawType === "Charms & Beads";
+  if (!fromHead && pendantLike && CHARM_RULE.test(head)) return { type: "Charms & Beads", source: "title" };
   if (fromRawType && fromRawType !== OTHER) return { type: fromRawType, source: "type" };
 
   const fromTitle = firstMatch(STRONG_TYPE_RULES, title) ?? firstMatch(WEAK_TYPE_RULES, title);
@@ -359,7 +379,14 @@ function withSource(
 /** Every clean attribute of one product. Always includes exactly one category and one type. */
 export function normalise(product: RawProduct): Attribute[] {
   const { type, source } = classifyType(product);
-  const category = CATEGORY_OF[type] ?? OTHER;
+  let category = CATEGORY_OF[type] ?? OTHER;
+  let categorySource = source;
+  // "Elegant Red Tulip", filed under "Jewelry": the kind of piece is unknown,
+  // but it can still be recommended alongside other jewellery.
+  if (category === OTHER) {
+    if (JEWELLERY_HINT.test(clean(product.productType))) [category, categorySource] = ["Jewellery", "type"];
+    else if (JEWELLERY_HINT.test(clean((product.tags ?? []).join(" ")))) [category, categorySource] = ["Jewellery", "tags"];
+  }
 
   const metafieldText = clean(Object.values(product.metafields ?? {}).flat().join(" "));
   const fields: [AttributeSource, string][] = [
@@ -390,7 +417,7 @@ export function normalise(product: RawProduct): Attribute[] {
   const styles = withSource("style", STYLE_RULES, fields, 5);
 
   return [
-    { dimension: "category", value: category, source },
+    { dimension: "category", value: category, source: categorySource },
     { dimension: "type", value: type, source },
     ...materials,
     ...stones,

@@ -183,6 +183,36 @@ export async function recomputePriceBands(db: PrismaClient, shop: string): Promi
   ]);
 }
 
+/**
+ * Places one product in its category's price bands without redrawing the
+ * thirds for the whole category: its price is compared with the dearest "low"
+ * and "mid" products already there. Used when a product arrives by webhook;
+ * the full sync redraws the thirds exactly.
+ */
+export async function assignPriceBand(db: PrismaClient, shop: string, productId: bigint): Promise<void> {
+  await db.$transaction([
+    db.productAttribute.deleteMany({ where: { shop, productId, dimension: "price_band" } }),
+    db.$executeRaw`
+      INSERT INTO "ProductAttribute" ("shop", "productId", "dimension", "value", "source")
+      SELECT p."shop", p."id", 'price_band',
+             CASE WHEN b.n < 5 OR b.low_max IS NULL THEN 'mid'
+                  WHEN p."minPrice" <= b.low_max THEN 'low'
+                  WHEN b.mid_max IS NULL OR p."minPrice" <= b.mid_max THEN 'mid'
+                  ELSE 'high' END,
+             'computed'
+      FROM "Product" p
+      CROSS JOIN LATERAL (
+        SELECT count(*) AS n,
+               max(q."minPrice") FILTER (WHERE a."value" = 'low') AS low_max,
+               max(q."minPrice") FILTER (WHERE a."value" = 'mid') AS mid_max
+        FROM "Product" q
+        JOIN "ProductAttribute" a ON a."shop" = q."shop" AND a."productId" = q."id" AND a."dimension" = 'price_band'
+        WHERE q."shop" = p."shop" AND q."category" = p."category" AND q."id" <> p."id" AND q."available"
+      ) b
+      WHERE p."shop" = ${shop} AND p."id" = ${productId} AND p."available" AND p."minPrice" IS NOT NULL`,
+  ]);
+}
+
 export type SyncResult = { products: number; removed: number; withoutLabels: boolean };
 
 export async function fullSync(
@@ -254,6 +284,7 @@ export async function syncOne(db: PrismaClient, graphql: Graphql, shop: string, 
     return "removed";
   }
   await upsertProduct(db, shop, record);
+  await assignPriceBand(db, shop, productId);
   return "updated";
 }
 

@@ -73,12 +73,16 @@ export default function Catalogue() {
       </s-section>
 
       <s-section heading="How much of the catalogue the clean-up covers">
-        <s-paragraph>Share of available products with at least one value. Stone applies to jewellery only.</s-paragraph>
+        <s-paragraph>
+          Share of available products with at least one value. Stone is counted among jewellery only, since nothing
+          else has one.
+        </s-paragraph>
         <table style={{ borderCollapse: "collapse", width: "100%" }}>
           <thead>
             <tr>
               <th style={cell}>Attribute</th>
               <th style={cell}>Products</th>
+              <th style={cell}>Out of</th>
               <th style={cell}>Share</th>
             </tr>
           </thead>
@@ -87,6 +91,10 @@ export default function Catalogue() {
               <tr key={row.dimension}>
                 <td style={cell}>{LABEL[row.dimension] ?? row.dimension}</td>
                 <td style={cell}>{row.products}</td>
+                <td style={cell}>
+                  {row.of}
+                  {row.dimension === "stone" ? " jewellery" : ""}
+                </td>
                 <td style={cell}>{row.percent}%</td>
               </tr>
             ))}
@@ -163,8 +171,9 @@ export default function Catalogue() {
         ) : (
           <>
             <s-paragraph>
-              The rules could not tell what these are. They are still recommended by seller and popularity, but not by
-              type. Showing the newest {data.unplaced.length}.
+              The rules could not tell what kind of product these are. They are still recommended by seller, category
+              (when the seller filed them under jewellery) and popularity, but not by type. Showing the newest{" "}
+              {data.unplaced.length}.
             </s-paragraph>
             <table style={{ borderCollapse: "collapse", width: "100%" }}>
               <thead>
