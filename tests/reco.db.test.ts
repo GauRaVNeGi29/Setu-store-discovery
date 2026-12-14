@@ -45,6 +45,7 @@ async function send(when: Date, ...events: Sent[]) {
   return storeBatch(db, batch, when);
 }
 const gid = (title: string) => `gid://shopify/Product/${product(title).id}`;
+const product_ = (title: string) => product(title).id;
 const viewed = (title: string, over: Partial<Sent> = {}): Sent => ({ name: "product_viewed", data: { productId: gid(title), vendor: product(title).vendor }, ...over });
 const carted = (title: string, over: Partial<Sent> = {}): Sent => ({ name: "product_added_to_cart", data: { productId: gid(title), vendor: product(title).vendor }, ...over });
 
@@ -466,6 +467,32 @@ describe("GET /apps/setu-discovery/recs", () => {
     const chosen = await (await call(proxied({ placement: "nonsense", sections: "new,bogus", vid: "not-a-uuid", limit: "abc" }))).json();
     expect(chosen.sections.map((s: { key: string }) => s.key)).toEqual(["new"]); // unknown values are ignored, not errors
     await expect.poll(() => db.recRequest.count()).toBe(5);
+  });
+
+  it("answers the storefront rows with Liquid for Shopify to fill in: one list, handles only", async () => {
+    await silverEarringsVisit();
+    const response = await call(proxied({ render: "cards", placement: "home", sections: "for_you", vid: PHONE, sid: uuid(9), limit: "8" }));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toBe("application/liquid");
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    const body = await response.text();
+    expect(body.startsWith("{% layout none %}")).toBe(true); // a fragment, not a whole store page
+    expect(body).toContain(`data-section="for_you" data-title="Recommended for you"`);
+    expect(body.match(/all_products\['p-\d+'\]/g)).toHaveLength(8);
+    expect(body).not.toContain("Sterling Silver"); // no titles, no prices: Shopify supplies them
+
+    const requestId = /data-request-id="([0-9a-f-]{36})"/.exec(body)![1];
+    await expect.poll(() => db.recItem.count({ where: { requestId, section: "for_you" } })).toBe(8);
+    expect(await db.recItem.count({ where: { requestId } })).toBe(8); // only the list that was asked for
+
+    // Without saying which list: the first one for that page. Never more products than Liquid can look up.
+    const product = await (await call(proxied({ render: "cards", placement: "product", product: product_("Turquoise Ring"), limit: "500" }))).text();
+    expect(product).toContain(`data-section="similar"`);
+    expect(product.match(/all_products\[/g)!.length).toBeLessThanOrEqual(20);
+    // Nothing to show: an empty answer the script understands, and nothing logged for it.
+    const nothing = await (await call(proxied({ render: "cards", placement: "cart", sections: "complementary", cart: "" }))).text();
+    expect(nothing).toContain("data-setu-rec-result data-empty");
+    await expect.poll(() => db.recRequest.count()).toBe(2);
   });
 
   it("uses the customer id Shopify adds for a logged-in buyer, but only in a browser that accepted tracking", async () => {

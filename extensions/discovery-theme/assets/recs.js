@@ -1,0 +1,208 @@
+/**
+ * Setu Store Discovery – recommendation rows.
+ *
+ * Fills every "Recommendations" block on the page: asks the app (through the
+ * store's own address, /apps/setu-discovery/recs) which products to show to
+ * this visitor and puts the cards it gets back into the row.
+ *
+ *  - Rows are filled one after another, so no product appears in two rows.
+ *  - A row far down the page is filled when the visitor scrolls near it.
+ *  - If the app does not answer within 2.5 seconds, the row keeps its fallback
+ *    products or hides. Nothing here can hold up or break the page.
+ *  - The visitor id is sent only if the cookie exists, and it exists only for
+ *    visitors who accepted tracking. Everyone else gets the general lists.
+ *  - Cards that were actually seen are reported to the pixel, which again only
+ *    runs with consent.
+ */
+(function () {
+  'use strict';
+  if (window.__setuDiscoveryRecs) return;
+  window.__setuDiscoveryRecs = true;
+
+  var TIMEOUT_MS = 2500;
+  var shown = []; // product ids already placed in a row on this page
+  var queue = [];
+  var busy = false;
+
+  function cookie(name) {
+    var match = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));
+    return match ? decodeURIComponent(match[1]) : '';
+  }
+
+  function publish(name, data) {
+    try {
+      var privacy = window.Shopify && window.Shopify.customerPrivacy;
+      if (privacy && typeof privacy.analyticsProcessingAllowed === 'function' && !privacy.analyticsProcessingAllowed()) return;
+      var analytics = window.Shopify && window.Shopify.analytics;
+      if (analytics && typeof analytics.publish === 'function') analytics.publish(name, data);
+    } catch (e) {
+      /* never break the page */
+    }
+  }
+
+  // --- Which cards were seen --------------------------------------------------
+  var seenTimer = null;
+  var seen = typeof IntersectionObserver === 'function'
+    ? new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          if (!entry.isIntersecting) return;
+          seen.unobserve(entry.target);
+          entry.target.setAttribute('data-seen', '');
+        });
+        clearTimeout(seenTimer);
+        seenTimer = setTimeout(report, 1000);
+      }, { threshold: 0.6 })
+    : null;
+
+  function report() {
+    var rows = document.querySelectorAll('.setu-rec[data-request-id]');
+    Array.prototype.forEach.call(rows, function (row) {
+      var ids = [];
+      Array.prototype.forEach.call(row.querySelectorAll('[data-setu-rec-item][data-seen]'), function (card) {
+        card.removeAttribute('data-seen');
+        ids.push(card.getAttribute('data-product-id'));
+      });
+      if (!ids.length) return;
+      publish('setu:rec_impression', {
+        requestId: row.getAttribute('data-request-id'),
+        placement: row.getAttribute('data-setu-rec'),
+        section: row.getAttribute('data-list'),
+        productIds: ids,
+      });
+    });
+  }
+
+  // --- Filling a row ----------------------------------------------------------
+  function cards(root) {
+    return Array.prototype.slice.call(root.querySelectorAll('[data-setu-rec-item]'));
+  }
+
+  function settle(row) {
+    row.removeAttribute('data-loading');
+    var list = cards(row);
+    // Nothing to show: the row hides, except in the theme editor where the merchant must still see the block.
+    row.hidden = list.length === 0 && !(window.Shopify && window.Shopify.designMode);
+    list.forEach(function (card) {
+      var id = card.getAttribute('data-product-id');
+      if (id && shown.indexOf(id) < 0) shown.push(id);
+    });
+  }
+
+  function fill(row, html) {
+    var box = document.createElement('div');
+    box.innerHTML = html;
+    var result = box.querySelector('[data-setu-rec-result]');
+    var list = result ? cards(result) : [];
+    if (!list.length) return settle(row); // keep the fallback, if there is one
+
+    var track = row.querySelector('[data-track]');
+    track.textContent = '';
+    list.forEach(function (card) {
+      track.appendChild(card);
+      if (seen) seen.observe(card);
+    });
+    track.scrollLeft = 0;
+    row.setAttribute('data-request-id', result.getAttribute('data-request-id') || '');
+    var heading = row.querySelector('[data-heading]');
+    var title = result.getAttribute('data-title');
+    if (heading && title && !row.hasAttribute('data-own-heading')) heading.textContent = title;
+    settle(row);
+  }
+
+  function address(row) {
+    var params = [];
+    function add(key, value) {
+      if (value !== null && value !== '') params.push(key + '=' + encodeURIComponent(value));
+    }
+    var vid = cookie('_setu_vid');
+    add('render', 'cards');
+    add('placement', row.getAttribute('data-setu-rec'));
+    add('sections', row.getAttribute('data-list'));
+    add('limit', row.getAttribute('data-limit'));
+    if (vid) {
+      add('vid', vid);
+      add('sid', cookie('_setu_sid'));
+    }
+    add('product', row.getAttribute('data-product'));
+    add('collection_title', row.getAttribute('data-collection-title'));
+    if (row.hasAttribute('data-cart')) params.push('cart=' + encodeURIComponent(row.getAttribute('data-cart')));
+    add('exclude', shown.join(','));
+    return (row.getAttribute('data-proxy') || '/apps/setu-discovery') + '/recs?' + params.join('&');
+  }
+
+  function next() {
+    if (busy) return;
+    var row = queue.shift();
+    if (!row) return;
+    busy = true;
+    var done = false; // an answer that arrives after the time limit is ignored
+    function finish(html) {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      try {
+        if (html) fill(row, html);
+        else settle(row);
+      } catch (e) {
+        settle(row);
+      }
+      busy = false;
+      next();
+    }
+    var controller = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = setTimeout(function () {
+      if (controller) controller.abort();
+      finish('');
+    }, TIMEOUT_MS);
+    try {
+      fetch(address(row), { credentials: 'same-origin', signal: controller ? controller.signal : undefined })
+        .then(function (response) { return response.ok ? response.text() : ''; })
+        .then(finish, function () { finish(''); });
+    } catch (e) {
+      finish('');
+    }
+  }
+
+  function load(row) {
+    if (row.__setuQueued) return;
+    row.__setuQueued = true;
+    queue.push(row);
+    next();
+  }
+
+  var near = typeof IntersectionObserver === 'function'
+    ? new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          if (!entry.isIntersecting) return;
+          near.unobserve(entry.target);
+          load(entry.target);
+        });
+      }, { rootMargin: '400px 0px' })
+    : null;
+
+  function scan() {
+    Array.prototype.forEach.call(document.querySelectorAll('.setu-rec[data-setu-rec]'), function (row) {
+      if (row.__setuWatched) return;
+      row.__setuWatched = true;
+      if (near) near.observe(row);
+      else load(row);
+    });
+  }
+
+  // --- Arrows -----------------------------------------------------------------
+  document.addEventListener('click', function (event) {
+    var button = event.target && event.target.closest ? event.target.closest('[data-setu-rec-step]') : null;
+    if (!button) return;
+    var row = button.closest('.setu-rec');
+    var track = row && row.querySelector('[data-track]');
+    if (!track) return;
+    var distance = Number(button.getAttribute('data-setu-rec-step')) * track.clientWidth * 0.8;
+    if (typeof track.scrollBy === 'function') track.scrollBy({ left: distance, behavior: 'smooth' });
+    else track.scrollLeft += distance;
+  });
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scan);
+  else scan();
+  // The theme editor adds and re-renders blocks without reloading the page.
+  document.addEventListener('shopify:section:load', scan);
+})();
