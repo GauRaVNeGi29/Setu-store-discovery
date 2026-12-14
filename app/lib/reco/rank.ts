@@ -15,7 +15,7 @@
  * the same lists, so every rule can be tested.
  */
 import { describeText, OTHER } from "../catalogue/normalise";
-import { freshness, hash01, tokenise, type CatalogueIndex, type IndexedProduct } from "./catalogue";
+import { freshness, hash01, tokenise, wordMatch, type CatalogueIndex, type IndexedProduct } from "./catalogue";
 import {
   ATTRIBUTE_MAX_SHARE,
   CAROUSEL_SIZE,
@@ -507,10 +507,12 @@ function sellers(S: State): Section {
   const title = "More from sellers you like";
   if (liked.length === 0) return { key: "sellers", title, items: [] };
 
+  // What is already on the page is left out first, so that the favourite seller still leads this list.
+  const taken = blocked(S);
   const lanes = liked.map(([vendor, score]) => ({
     weight: score,
     list: S.index.available
-      .filter((p) => p.vendor === vendor && !S.viewed.has(p.id))
+      .filter((p) => p.vendor === vendor && !S.viewed.has(p.id) && !taken.has(p.id))
       .map((p) => ({ p, score: personalScore(S, p).score, source: "seller" as const, reason: `More from ${vendor}` }))
       .sort((a, b) => b.score - a.score || a.p.id.localeCompare(b.p.id)),
   }));
@@ -518,7 +520,7 @@ function sellers(S: State): Section {
   // Sellers take turns, each as often as its score says.
   const order = takeTurns(lanes, S.size * 4);
   // All of one seller's products may share a material; only the type is kept varied here.
-  const picker = new Picker(S.size, { seller: false, attributes: "type" }, blocked(S));
+  const picker = new Picker(S.size, { seller: false, attributes: "type" }, taken);
   return section("sellers", title, picker, order);
 }
 
@@ -562,44 +564,13 @@ function popular(S: State): Section {
   return section("popular", label ? `Popular in ${label}` : "Popular right now", picker, out);
 }
 
-/** True when the words differ by at most one letter added, dropped or changed ("earings" and "earrings"). */
-function nearlySame(a: string, b: string): boolean {
-  if (Math.abs(a.length - b.length) > 1) return false;
-  let i = 0;
-  let j = 0;
-  let edits = 0;
-  while (i < a.length && j < b.length) {
-    if (a[i] === b[j]) {
-      i++;
-      j++;
-      continue;
-    }
-    if (++edits > 1) return false;
-    if (a.length > b.length) i++;
-    else if (b.length > a.length) j++;
-    else {
-      i++;
-      j++;
-    }
-  }
-  return edits + (a.length - i) + (b.length - j) <= 1;
-}
-
-/** How well a search word matches a catalogue word: 1 exact, less for a prefix or a typing slip, 0 for no match. */
-function wordMatch(query: string, word: string): number {
-  if (query === word) return 1;
-  if (query.length >= 3 && word.startsWith(query)) return 0.7;
-  if (word.length >= 4 && query.startsWith(word)) return 0.7;
-  if (query.length >= 5 && nearlySame(query, word)) return 0.6;
-  return 0;
-}
-
 /** Products matching the visitor's last three searches. */
 function search(S: State): Section {
   const title = "Related to your searches";
   const queries = S.profile.searches.slice(0, SEARCH_QUERIES);
   const recency = [1, 0.7, 0.5];
   const lanes: { list: Cand[]; weight: number }[] = [];
+  const taken = blocked(S);
 
   queries.forEach((query, qi) => {
     const words = [...new Set(tokenise(query))];
@@ -625,7 +596,7 @@ function search(S: State): Section {
 
     for (const [p, sum] of hits) {
       const coverage = sum / words.length;
-      if (coverage < 0.5) continue;
+      if (coverage < 0.5 || taken.has(p.id)) continue;
       const attributes =
         (reading.type && reading.type === p.type ? 0.5 : 0) + 0.25 * overlap(materials, p.materials) + 0.25 * overlap(reading.stones, p.stones);
       const score = 0.7 * coverage + 0.3 * attributes + 0.02 * p.popularity + 0.01 * hash01(`${S.seed}|${p.id}`);
@@ -653,7 +624,7 @@ function search(S: State): Section {
         .sort((a, b) => b.score - a.score || a.p.id.localeCompare(b.p.id));
     }
   }
-  const picker = new Picker(S.size, { seller: true, attributes: false }, blocked(S));
+  const picker = new Picker(S.size, { seller: true, attributes: false }, taken);
   return section("search", title, picker, out);
 }
 

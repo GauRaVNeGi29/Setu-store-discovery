@@ -249,8 +249,11 @@ describe("searches", () => {
     expect(score(p, "type", "Candles")).toBeGreaterThan(1.5);
   });
 
-  it("ignores searches of one or two letters", () => {
+  it("ignores searches of one or two letters, and searches that name nothing in the catalogue", () => {
     expect(profile([search("ri", NOW)]).n).toBe(0);
+    const p = profile([search("kjbc dsjmanxjsaixn", NOW - 3000), search("asdfgh", NOW - 2000), search("turqoise", NOW - 1000), search("pyramid", NOW)]);
+    expect(p.searches).toEqual(["pyramid", "turqoise"]); // a typing slip of a real word and a seller's name still count
+    expect(p.n).toBeCloseTo(4, 1);
   });
 });
 

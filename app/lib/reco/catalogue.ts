@@ -94,6 +94,46 @@ export function tokenise(text: string | null | undefined): string[] {
   return out;
 }
 
+/** True when the words differ by at most one letter added, dropped or changed ("earings" and "earrings"). */
+function nearlySame(a: string, b: string): boolean {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      i++;
+      j++;
+      continue;
+    }
+    if (++edits > 1) return false;
+    if (a.length > b.length) i++;
+    else if (b.length > a.length) j++;
+    else {
+      i++;
+      j++;
+    }
+  }
+  return edits + (a.length - i) + (b.length - j) <= 1;
+}
+
+/** How well a search word matches a catalogue word: 1 exact, less for a prefix or a typing slip, 0 for no match. */
+export function wordMatch(query: string, word: string): number {
+  if (query === word) return 1;
+  if (query.length >= 3 && word.startsWith(query)) return 0.7;
+  if (word.length >= 4 && query.startsWith(word)) return 0.7;
+  if (query.length >= 5 && nearlySame(query, word)) return 0.6;
+  return 0;
+}
+
+/** True when some product or seller in the catalogue goes by this word, a prefix of it, or a slip of it. */
+export function knownWord(index: Pick<CatalogueIndex, "byToken" | "bySellerToken">, word: string): boolean {
+  if (index.byToken.has(word) || index.bySellerToken.has(word)) return true;
+  for (const token of index.byToken.keys()) if (wordMatch(word, token)) return true;
+  for (const token of index.bySellerToken.keys()) if (wordMatch(word, token)) return true;
+  return false;
+}
+
 const ms = (value: Date | string | number | null | undefined): number | null => {
   if (value === null || value === undefined) return null;
   const t = value instanceof Date ? value.getTime() : typeof value === "number" ? value : Date.parse(value);

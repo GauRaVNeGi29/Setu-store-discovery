@@ -262,6 +262,11 @@ describe("the lists", () => {
     expect(perSeller["Art Palace"]).toBeGreaterThan(perSeller["Wear Zing"]);
     expect(titles(items)).not.toContain(product("Amethyst Drop Earrings").title); // already seen
     expect(run([], { sections: ["sellers"] }).sections).toEqual([]); // no seller liked yet
+
+    // On the home page the lists above it have already used some of the favourite seller's products: it still leads this one.
+    const home = list(run(silverEarringsVisit(NOW - 60 * MINUTE)), "sellers");
+    expect(home[0].vendor).toBe("Art Palace");
+    expect(sellerSpread(home).sellers["Art Palace"]).toBeGreaterThan(sellerSpread(home).sellers["Wear Zing"]);
   });
 
   it("new: only products on sale for under 30 days, matching ones first", () => {

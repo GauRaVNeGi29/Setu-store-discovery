@@ -15,7 +15,7 @@
  * Pure: no database. `recommend.server.ts` reads the events.
  */
 import { describeText, OTHER, type TextReading } from "../catalogue/normalise";
-import { slug, type CatalogueIndex, type IndexedProduct } from "./catalogue";
+import { knownWord, slug, tokenise, type CatalogueIndex, type IndexedProduct } from "./catalogue";
 import {
   CONFIDENCE_PRIOR,
   DAY_MS,
@@ -289,7 +289,10 @@ export function buildProfile(
       case "setu:search_update": {
         const query = e.query;
         if (query && query.length >= 3 && !dropped.has(e) && firstTime(`search|${query}`)) {
-          add([...attributesOfText(describeText(query)), ["keyword", query]], W.search);
+          const pairs = attributesOfText(describeText(query));
+          // A search that names nothing we sell ("asdf") tells us nothing: it is not counted.
+          if (pairs.length === 0 && index && !tokenise(query).some((word) => knownWord(index, word))) break;
+          add([...pairs, ["keyword", query]], W.search);
           learn(W.search);
           const at = searches.indexOf(query);
           if (at >= 0) searches.splice(at, 1);
