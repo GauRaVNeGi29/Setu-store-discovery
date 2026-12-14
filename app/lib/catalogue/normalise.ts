@@ -253,7 +253,7 @@ const STONE_RULES: Rule[] = [
   ["Spinel", /\bspinel\b/],
   ["Alexandrite", /\balexandrite\b/],
   ["Druzy", /\bdruzy\b/],
-  ["Diamond", /\bdiamonds?\b(?![- ](?:cut|shaped?|pattern|design))/],
+  ["Diamond", /(?<!american )\bdiamonds?\b(?![- ](?:cut|shaped?|pattern|design))/], // an "American diamond" is cubic zirconia
   ["Quartz", /\bquartz\b/],
   ["Cubic Zirconia", /\bcz\b|\bcubic zirconia\b|\bzircon\b|\bad stone\b|\bamerican diamonds?\b/],
   ["Moissanite", /\bmoissanite\b/],
