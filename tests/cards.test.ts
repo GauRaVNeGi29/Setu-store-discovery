@@ -38,11 +38,19 @@ describe("product card", () => {
     expect(card(mockProduct(7, { featured_image: null })).querySelector("img")).toBeNull();
   });
 
-  it("shows 'From' for a range of prices, and the old price when reduced", () => {
+  it("shows 'From' for a range of prices, and the retail price as MSRP like the theme's cards", () => {
     expect(card(mockProduct(7, { price_varies: true })).querySelector(".setu-rec__price")!.textContent!.trim()).toBe("From Rs. 1299.00");
     const reduced = card(mockProduct(7, { compare_at_price: 159900 })).querySelector(".setu-rec__price")!;
-    expect(reduced.textContent!.trim()).toBe("Rs. 1299.00 Rs. 1599.00");
-    expect(reduced.querySelector("s")!.textContent).toBe("Rs. 1599.00");
+    expect(reduced.textContent!.trim()).toBe("Rs. 1299.00 MSRP Rs. 1599.00");
+    expect(reduced.querySelector(".setu-rec__msrp")!.textContent).toBe("MSRP Rs. 1599.00");
+    expect(card(mockProduct(7, { compare_at_price: 129900 })).querySelector(".setu-rec__msrp")).toBeNull(); // not when it is no higher
+    // Amounts are marked the way currency converters look for them.
+    expect([...reduced.querySelectorAll(".money")].map((el) => el.textContent)).toEqual(["Rs. 1299.00", "Rs. 1599.00"]);
+  });
+
+  it("reads like the theme's cards: picture, title, price, seller", () => {
+    const a = card(mockProduct(7));
+    expect([...a.children].map((el) => el.className)).toEqual(["setu-rec__media", "setu-rec__title", "setu-rec__price", "setu-rec__vendor"]);
   });
 
   it("cannot be broken by a title with markup in it", () => {
@@ -140,6 +148,17 @@ describe("app block", () => {
     const el = row(renderBlock({ fallback_collection: fallback, limit: 3 }));
     expect([...el.querySelectorAll("[data-track] [data-setu-rec-item]")].map((a) => a.getAttribute("data-product-id"))).toEqual(["1", "3"]);
     expect(row(renderBlock()).querySelectorAll("[data-setu-rec-item]")).toHaveLength(0);
+  });
+
+  it("puts the arrows over the row, and the heading in the theme's section-heading style", () => {
+    const el = row(renderBlock());
+    expect(el.querySelector("[data-heading]")!.classList.contains("h2")).toBe(true);
+    const viewport = el.querySelector(".setu-rec__viewport")!;
+    expect(viewport.querySelector("[data-track]")).not.toBeNull();
+    expect([...viewport.querySelectorAll("button[data-setu-rec-step]")].map((b) => [b.getAttribute("data-setu-rec-step"), b.getAttribute("type"), b.getAttribute("aria-label")])).toEqual([
+      ["-1", "button", "Previous products"],
+      ["1", "button", "More products"],
+    ]);
   });
 
   it("explains itself in the theme editor only", () => {

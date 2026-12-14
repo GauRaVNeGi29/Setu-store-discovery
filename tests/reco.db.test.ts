@@ -471,7 +471,7 @@ describe("GET /apps/setu-discovery/recs", () => {
 
   it("answers the storefront rows with Liquid for Shopify to fill in: one list, handles only", async () => {
     await silverEarringsVisit();
-    const response = await call(proxied({ render: "cards", placement: "home", sections: "for_you", vid: PHONE, sid: uuid(9), limit: "8" }));
+    const response = await call(proxied({ render: "cards", placement: "home", list: "for_you", vid: PHONE, sid: uuid(9), limit: "8" }));
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Type")).toBe("application/liquid");
     expect(response.headers.get("Cache-Control")).toBe("no-store");
@@ -490,9 +490,11 @@ describe("GET /apps/setu-discovery/recs", () => {
     expect(product).toContain(`data-section="similar"`);
     expect(product.match(/all_products\[/g)!.length).toBeLessThanOrEqual(20);
     // Nothing to show: an empty answer the script understands, and nothing logged for it.
-    const nothing = await (await call(proxied({ render: "cards", placement: "cart", sections: "complementary", cart: "" }))).text();
+    const nothing = await (await call(proxied({ render: "cards", placement: "cart", list: "complementary", cart: "" }))).text();
+    // A list that does not exist is not an error: the page's own list is used.
+    expect(await (await call(proxied({ render: "cards", placement: "home", list: "nonsense" }))).text()).toContain(`data-section="for_you"`);
     expect(nothing).toContain("data-setu-rec-result data-empty");
-    await expect.poll(() => db.recRequest.count()).toBe(2);
+    await expect.poll(() => db.recRequest.count()).toBe(3);
   });
 
   it("uses the customer id Shopify adds for a logged-in buyer, but only in a browser that accepted tracking", async () => {

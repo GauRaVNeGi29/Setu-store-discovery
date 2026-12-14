@@ -40,7 +40,12 @@ The "Setu Store Discovery" app embed must be on as well (it reports clicks).
 - **What to show** is automatic by default: Recommended for you on the home page, Similar products on
   product pages, Popular on collections, Goes well with this in the cart. Any list can be chosen instead.
 - **Fallback collection** (optional): its products are shown at once and stay if the app cannot be
-  reached within 2.5 seconds. Without one the row hides in that case. The page never waits for the app.
+  reached within 4 seconds. Without one the row hides in that case. The page never waits for the app.
+- The cards follow the theme's own product rows (Dwell): tall picture, title, price with the retail price
+  as "MSRP", seller; four cards and a slice of the fifth on a desktop, arrows over the pictures. Type styles
+  come from the theme's variables, so a change of font in the theme carries over.
+- The row asks for its list with `list=`, never `sections=`: Shopify reads `sections` itself on storefront
+  addresses and would answer in the app's place.
 - Several rows on a page never repeat a product. A row further down loads when the visitor scrolls near it.
 - A visitor who has not accepted tracking gets the general lists; no visitor id is sent for them.
 - Cards that were actually seen, and clicks, are reported through the pixel (so only with consent) and

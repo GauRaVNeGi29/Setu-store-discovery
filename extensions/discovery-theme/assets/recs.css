@@ -2,12 +2,15 @@
  * Setu Store Discovery – recommendation rows.
  * Made to sit beside the theme's own product rows: the same type styles (taken
  * from the theme's variables, with plain values for themes that have none),
- * tall images, cards running off the right edge.
+ * tall images, a number of whole cards and a slice of the next one, which
+ * runs off the right edge.
  */
 .setu-rec {
   --setu-rec-margin: var(--page-margin, 16px);
   --setu-rec-gap: 4px;
-  --setu-rec-per-view: 2.2;
+  --setu-rec-columns: 2;
+  --setu-rec-peek: 32px;
+  --setu-rec-card: calc((100% - (var(--setu-rec-columns) - 1) * var(--setu-rec-gap) - var(--setu-rec-peek)) / var(--setu-rec-columns));
   grid-column: 1 / -1;
   width: 100%;
   min-width: 0;
@@ -43,10 +46,10 @@
 }
 /* The space is kept while the products load, so the page below does not jump. */
 .setu-rec[data-loading] .setu-rec__track:empty {
-  min-height: calc(100vw / var(--setu-rec-per-view) * 1.25 + 5rem);
+  min-height: calc((100vw - 2 * var(--setu-rec-margin) - var(--setu-rec-peek)) / var(--setu-rec-columns) * 1.25 + 5rem);
 }
 .setu-rec__card {
-  flex: 0 0 calc(100% / var(--setu-rec-per-view) - var(--setu-rec-gap));
+  flex: 0 0 var(--setu-rec-card);
   min-width: 0;
   scroll-snap-align: start;
   display: flex;
@@ -135,7 +138,8 @@
 @media (min-width: 750px) {
   .setu-rec {
     --setu-rec-margin: var(--page-margin, 40px);
-    --setu-rec-per-view: 3.3;
+    --setu-rec-columns: 3;
+    --setu-rec-peek: 44px;
     padding: 32px 0;
   }
   .setu-rec__arrow {
@@ -149,6 +153,6 @@
 }
 @media (min-width: 990px) {
   .setu-rec {
-    --setu-rec-per-view: 4.35;
+    --setu-rec-columns: 4;
   }
 }
