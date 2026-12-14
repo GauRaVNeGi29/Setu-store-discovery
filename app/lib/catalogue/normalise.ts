@@ -398,7 +398,8 @@ export function normalise(product: RawProduct): Attribute[] {
   // Descriptions are long and chatty: read only for material, where sellers state it plainly.
   const materialFields: [AttributeSource, string][] = [...fields, ["description", clean(product.description).slice(0, 400)]];
 
-  let materials = withSource("material", MATERIAL_RULES, materialFields, 6);
+  // Every match first: the limit of six is applied after the general values have given way to the specific ones.
+  let materials = withSource("material", MATERIAL_RULES, materialFields, MATERIAL_RULES.length);
   const present = new Set(materials.map((m) => m.value));
   for (const [specific, general] of MATERIAL_SUPERSEDES) {
     if (present.has(specific)) materials = materials.filter((m) => !general.includes(m.value));
@@ -409,6 +410,7 @@ export function normalise(product: RawProduct): Attribute[] {
   if (type === "Candles" && !materials.some((m) => m.value === "Wax" || m.value === "Soy Wax")) {
     materials.push({ dimension: "material", value: "Wax", source: "type" });
   }
+  materials = materials.slice(0, 6);
 
   let stones = category === "Jewellery" ? withSource("stone", STONE_RULES, fields, 5) : [];
   if (stones.length > 1) stones = stones.filter((s) => s.value !== "Gemstone"); // a named stone beats the generic word

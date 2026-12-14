@@ -313,3 +313,11 @@ describe("checked against the full live catalogue", () => {
     expect(attrs("Cat's Eye Stone Ring").style).toEqual([]);
   });
 });
+
+describe("limits", () => {
+  it("drops the general material before counting to six, so a specific one is never squeezed out", () => {
+    const a = attrs("Silver Plated Mother-of-Pearl Inlay Circular Pendant Necklace", "", ["Brass", "Copper", "Alloy", "Shell", "Pearl", "Enamel"]);
+    // Nine matches (title first, then tags); Silver Tone, Pearl and Shell give way, and Enamel keeps its place.
+    expect(a.material).toEqual(["Silver Plated", "Mother of Pearl", "Brass", "Copper", "Alloy", "Enamel"]);
+  });
+});
