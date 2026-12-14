@@ -2,8 +2,7 @@
 
 Personalised product discovery for Setu Store: tracks each visitor's browsing
 (with consent), builds an interest profile, and recommends products in a way
-that spreads exposure across sellers. The storefront carousels that show the
-recommendations are the next phase.
+that spreads exposure across sellers, in rows of product cards on the storefront.
 
 Full research and design: https://claude.ai/artifact/4qqbiXJMa5dpaAvVegbeKN
 
@@ -11,7 +10,7 @@ Full research and design: https://claude.ai/artifact/4qqbiXJMa5dpaAvVegbeKN
 `seller-panel-dev.myshopify.com`. It refuses every store not listed in
 `ALLOWED_SHOPS`, and the live store (`q0zr1f-0m.myshopify.com`) is not listed.
 
-## What is built so far (phases 1 to 3)
+## What is built so far (phases 1 to 4)
 
 | Part | Where | What it does |
 | --- | --- | --- |
@@ -29,8 +28,23 @@ Full research and design: https://claude.ai/artifact/4qqbiXJMa5dpaAvVegbeKN
 | Recommendations API | `app/routes/proxy.recs.tsx`, `app/lib/reco/recommend.server.ts` | `/apps/setu-discovery/recs` through Shopify's app proxy. Answers with product ids in display order |
 | Recommendation log | `app/lib/reco/log.server.ts` | Records every answer and what the storefront reports as seen and clicked. Needed to measure results later |
 | Visitors pages | `app/routes/app.visitors.*` | Inside Shopify admin: recent visitors, each one's interests, and what the system would recommend to them, with the reason for every product |
+| Recommendation rows | `extensions/discovery-theme/blocks/recommendations.liquid`, `assets/recs.js`, `assets/recs.css`, `snippets/setu-rec-card.liquid`, `app/lib/reco/cards.server.ts` | App block "Recommendations" for the theme editor. Draws a row of product cards, filled by the API. Prices, images and availability are filled in by Shopify when the page is shown |
 
-Not built yet: the carousel on the storefront (phase 4). Until then nothing a buyer sees changes.
+Not built yet: production rollout (phase 5, separately approved).
+
+### The recommendation rows
+
+Add them in the theme editor: open a page template, **Add block → Apps → Recommendations**.
+The "Setu Store Discovery" app embed must be on as well (it reports clicks).
+
+- **What to show** is automatic by default: Recommended for you on the home page, Similar products on
+  product pages, Popular on collections, Goes well with this in the cart. Any list can be chosen instead.
+- **Fallback collection** (optional): its products are shown at once and stay if the app cannot be
+  reached within 2.5 seconds. Without one the row hides in that case. The page never waits for the app.
+- Several rows on a page never repeat a product. A row further down loads when the visitor scrolls near it.
+- A visitor who has not accepted tracking gets the general lists; no visitor id is sent for them.
+- Cards that were actually seen, and clicks, are reported through the pixel (so only with consent) and
+  recorded against the answer in the recommendation log.
 
 ### The marketplace rules
 

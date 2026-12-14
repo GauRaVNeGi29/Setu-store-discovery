@@ -8,9 +8,12 @@
  *       &collection_title=<title>            on a collection page
  *       &cart=<product ids>&exclude=<product ids>      comma-separated
  *       &sections=for_you,similar&limit=12   optional
+ *       &render=cards                        answer with product cards instead of JSON (one list)
  *
- * The answer holds product ids and handles in display order. The theme renders
- * the cards itself, so prices and availability always come from Shopify.
+ * The JSON answer holds product ids and handles in display order. With
+ * `render=cards` the answer is Liquid, which Shopify turns into product cards
+ * before it reaches the browser. Either way prices, images and availability
+ * come from Shopify at that moment, never from our copy.
  *
  * Consent: the `_setu_vid` cookie exists only in a browser whose visitor accepted
  * tracking. Without `vid` the lists are the non-personal ones, even for a
@@ -20,7 +23,8 @@ import type { LoaderFunctionArgs } from "react-router";
 import db from "../db.server";
 import { assertAllowedShop } from "../lib/guard.server";
 import { toId } from "../lib/ingest/schema";
-import { PLACEMENTS, SECTION_KEYS, type Placement, type SectionKey } from "../lib/reco/rank";
+import { MAX_CARDS, cardsLiquid } from "../lib/reco/cards.server";
+import { DEFAULT_SECTIONS, PLACEMENTS, SECTION_KEYS, type Placement, type SectionKey } from "../lib/reco/rank";
 import { recommendFor } from "../lib/reco/recommend.server";
 import { authenticate } from "../shopify.server";
 
@@ -40,7 +44,7 @@ const ids = (value: string | null): string[] =>
     .flatMap((part) => id(part.trim()) ?? []);
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  await authenticate.public.appProxy(request);
+  const { liquid } = await authenticate.public.appProxy(request);
   const params = new URL(request.url).searchParams;
   const shop = params.get("shop") ?? "";
   assertAllowedShop(shop);
@@ -48,6 +52,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const placement = (PLACEMENTS as readonly string[]).includes(params.get("placement") ?? "") ? (params.get("placement") as Placement) : "home";
   const sections = (params.get("sections") ?? "").split(",").filter((key): key is SectionKey => (SECTION_KEYS as readonly string[]).includes(key));
   const limit = Number(params.get("limit"));
+  const asCards = params.get("render") === "cards";
 
   const visitorId = uuid(params.get("vid"));
   try {
@@ -63,9 +68,16 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       // An empty "cart=" means an empty cart; no "cart" at all means the theme did not say.
       cartIds: params.has("cart") ? ids(params.get("cart")) : null,
       exclude: ids(params.get("exclude")),
-      sections: sections.length ? sections : undefined,
-      limit: Number.isFinite(limit) && limit > 0 ? limit : undefined,
+      // Cards are drawn for one list at a time: the block that asked for it.
+      sections: asCards ? [sections[0] ?? DEFAULT_SECTIONS[placement][0]] : sections.length ? sections : undefined,
+      limit: Number.isFinite(limit) && limit > 0 ? (asCards ? Math.min(limit, MAX_CARDS) : limit) : undefined,
     });
+    if (asCards) {
+      return liquid(cardsLiquid(answer.sections[0] ?? null, { requestId: answer.requestId, profileVersion: answer.profileVersion }), {
+        layout: false,
+        headers: { "Cache-Control": "no-store" },
+      });
+    }
     return json({
       request_id: answer.requestId,
       profile_version: answer.profileVersion,

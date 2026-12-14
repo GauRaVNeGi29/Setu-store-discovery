@@ -1,0 +1,163 @@
+/**
+ * The storefront row: the card snippet, the app block around it, and the
+ * Liquid the server sends for the recommended products.
+ */
+import { statSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { JSDOM } from "jsdom";
+import { describe, expect, it } from "vitest";
+import { MAX_CARDS, cardsLiquid } from "../app/lib/reco/cards.server";
+import { SECTION_KEYS, type Reco, type Section } from "../app/lib/reco/rank";
+import { blockSchema, mockProduct, read, render, renderBlock } from "./fixtures/liquid";
+
+const dom = (html: string) => new JSDOM(`<body>${html}</body>`).window.document;
+const item = (id: number, over: Partial<Reco> = {}): Reco => ({ id: String(id), handle: `p-${id}`, title: `Product ${id}`, vendor: "Art Palace", type: "Rings", source: "personal", score: 1, reason: "", ...over });
+const section = (items: Reco[], over: Partial<Section> = {}): Section => ({ key: "for_you", title: "Recommended for you", items, ...over });
+
+describe("product card", () => {
+  const card = (product: unknown) => dom(render(`{% render 'setu-rec-card', product: product %}`, { product })).querySelector("a")!;
+
+  it("links to the product and carries what click and view tracking need", () => {
+    const a = card(mockProduct(7, { title: "Turquoise Ring", vendor: "Art Palace" }));
+    expect(a.getAttribute("href")).toBe("/products/p-7");
+    expect(a.hasAttribute("data-setu-rec-item")).toBe(true);
+    expect(a.getAttribute("data-product-id")).toBe("7");
+    expect(a.querySelector(".setu-rec__title")!.textContent).toBe("Turquoise Ring");
+    expect(a.querySelector(".setu-rec__vendor")!.textContent).toBe("Art Palace");
+    expect(a.querySelector(".setu-rec__price")!.textContent!.trim()).toBe("Rs. 1299.00");
+  });
+
+  it("gives the image a size, so the row does not jump when it loads, and a description", () => {
+    const img = card(mockProduct(7, { title: "Turquoise Ring" })).querySelector("img")!;
+    expect(img.getAttribute("src")).toBe("https://cdn.shopify.com/p-7.jpg?width=480");
+    expect(img.getAttribute("srcset")).toContain("?width=240 240w");
+    expect(img.getAttribute("width")).toBe("1200");
+    expect(img.getAttribute("height")).toBe("1200");
+    expect(img.getAttribute("loading")).toBe("lazy");
+    expect(img.getAttribute("alt")).toBe("Turquoise Ring"); // the title, when the image has no description of its own
+    expect(card(mockProduct(7, { featured_image: null })).querySelector("img")).toBeNull();
+  });
+
+  it("shows 'From' for a range of prices, and the old price when reduced", () => {
+    expect(card(mockProduct(7, { price_varies: true })).querySelector(".setu-rec__price")!.textContent!.trim()).toBe("From Rs. 1299.00");
+    const reduced = card(mockProduct(7, { compare_at_price: 159900 })).querySelector(".setu-rec__price")!;
+    expect(reduced.textContent!.trim()).toBe("Rs. 1299.00 Rs. 1599.00");
+    expect(reduced.querySelector("s")!.textContent).toBe("Rs. 1599.00");
+  });
+
+  it("cannot be broken by a title with markup in it", () => {
+    const a = card(mockProduct(7, { title: `Ring "Aurora" <script>alert(1)</script>`, vendor: "A & B" }));
+    expect(a.querySelector("script")).toBeNull();
+    expect(a.querySelector(".setu-rec__title")!.textContent).toBe(`Ring "Aurora" <script>alert(1)</script>`);
+    expect(a.querySelector(".setu-rec__vendor")!.textContent).toBe("A & B");
+  });
+});
+
+describe("the server's answer for a row", () => {
+  const products = { "p-1": mockProduct(1), "p-2": mockProduct(2, { available: false }), "p-3": mockProduct(3, { vendor: "Ashnur" }) };
+  const answer = (s: Section | null, requestId: string | null = "11111111-1111-4111-8111-111111111111") =>
+    dom(render(cardsLiquid(s, { requestId, profileVersion: "6.abc" }), { all_products: products })).querySelector("[data-setu-rec-result]")!;
+
+  it("names the products; Shopify fills in the cards, in order, leaving out what is no longer on sale", () => {
+    const result = answer(section([item(3), item(1), item(2), item(99)]));
+    expect([...result.querySelectorAll("[data-setu-rec-item]")].map((a) => a.getAttribute("data-product-id"))).toEqual(["3", "1"]); // 2 sold out, 99 gone
+    expect(result.getAttribute("data-request-id")).toBe("11111111-1111-4111-8111-111111111111");
+    expect(result.getAttribute("data-title")).toBe("Recommended for you");
+    expect(result.getAttribute("data-section")).toBe("for_you");
+    expect(result.querySelector(".setu-rec__vendor")!.textContent).toBe("Ashnur");
+  });
+
+  it("holds no price, title or image of its own: only handles", () => {
+    const liquid = cardsLiquid(section([item(1, { title: "Secret title" })]), { requestId: null, profileVersion: "0.0" });
+    expect(liquid).toContain("all_products['p-1']");
+    expect(liquid).not.toContain("Secret title");
+    expect(liquid).not.toMatch(/\d+\.\d\d/);
+    expect(liquid).not.toContain("comment"); // the snippet's note to developers is not sent to every visitor
+  });
+
+  it("is safe against odd handles and titles", () => {
+    const liquid = cardsLiquid(section([item(1, { handle: "x'] %}{{ shop.secret }}" }), item(3)], { title: `Popular in "Rings" {{ shop.name }} {% x %}` }), { requestId: null, profileVersion: "0.0" });
+    expect(liquid).not.toContain("shop.secret");
+    const result = dom(render(liquid, { all_products: products, shop: { name: "LEAK" } })).querySelector("[data-setu-rec-result]")!;
+    expect(result.querySelectorAll("[data-setu-rec-item]")).toHaveLength(1);
+    expect(result.getAttribute("data-title")).toContain(`Popular in "Rings"`);
+    expect(result.outerHTML).not.toContain("LEAK");
+  });
+
+  it("stays within what Liquid can look up in one page, and says plainly when there is nothing", () => {
+    const many = cardsLiquid(section(Array.from({ length: 30 }, (_, i) => item(i + 1))), { requestId: null, profileVersion: "0.0" });
+    expect(many.match(/all_products\[/g)).toHaveLength(MAX_CARDS);
+    for (const empty of [cardsLiquid(null, { requestId: null, profileVersion: "0.0" }), cardsLiquid(section([]), { requestId: null, profileVersion: "0.0" })]) {
+      expect(dom(empty).querySelector("[data-setu-rec-result][data-empty]")).not.toBeNull();
+    }
+  });
+});
+
+describe("app block", () => {
+  const row = (html: string) => dom(html).querySelector(".setu-rec")!;
+
+  it("asks for the list that fits the page it is on", () => {
+    const on = (page_type: string, scope: Record<string, unknown> = {}) => {
+      const el = row(renderBlock({}, { request: { page_type, design_mode: false }, ...scope }));
+      return [el.getAttribute("data-setu-rec"), el.getAttribute("data-list"), el.querySelector("[data-heading]")!.textContent];
+    };
+    expect(on("index")).toEqual(["home", "for_you", "Recommended for you"]);
+    expect(on("product", { product: mockProduct(7) })).toEqual(["product", "similar", "Similar products"]);
+    expect(on("collection", { collection: { title: "Candles" } })).toEqual(["collection", "popular", "Popular right now"]);
+    expect(on("cart")).toEqual(["cart", "complementary", "Goes well with this"]);
+    expect(on("search")).toEqual(["search", "search", "Related to your searches"]);
+    expect(on("page")).toEqual(["home", "for_you", "Recommended for you"]);
+  });
+
+  it("tells the script what the page is about", () => {
+    const product = row(renderBlock({}, { request: { page_type: "product" }, product: mockProduct(7) }));
+    expect(product.getAttribute("data-product")).toBe("7");
+    const collection = row(renderBlock({}, { request: { page_type: "collection" }, collection: { title: `Rings & "Bands"` } }));
+    expect(collection.getAttribute("data-collection-title")).toBe(`Rings & "Bands"`);
+    const cart = row(renderBlock({}, { request: { page_type: "cart" }, cart: { items: [{ product_id: 5 }, { product_id: 9 }, { product_id: 5 }] } }));
+    expect(cart.getAttribute("data-cart")).toBe("5,9");
+    expect(row(renderBlock({}, { request: { page_type: "cart" } })).getAttribute("data-cart")).toBe(""); // an empty cart is still said
+    const home = row(renderBlock());
+    for (const attr of ["data-product", "data-collection-title", "data-cart"]) expect(home.hasAttribute(attr)).toBe(false);
+    expect(home.getAttribute("data-proxy")).toBe("/apps/setu-discovery");
+    expect(home.getAttribute("data-limit")).toBe("12");
+    expect(home.hasAttribute("data-loading")).toBe(true);
+    expect(home.getAttribute("data-shopify-editor-block")).toBe("abc");
+  });
+
+  it("honours the merchant's choices: list, heading, size, seller name", () => {
+    const el = row(renderBlock({ list: "new", heading: "Just landed", limit: 6, show_vendor: false }));
+    expect(el.getAttribute("data-list")).toBe("new");
+    expect(el.querySelector("[data-heading]")!.textContent).toBe("Just landed");
+    expect(el.hasAttribute("data-own-heading")).toBe(true);
+    expect(el.getAttribute("data-limit")).toBe("6");
+    expect(el.classList.contains("setu-rec--no-vendor")).toBe(true);
+    expect(row(renderBlock()).hasAttribute("data-own-heading")).toBe(false);
+  });
+
+  it("shows the fallback collection's products straight away, as the same cards", () => {
+    const fallback = { products: [mockProduct(1), mockProduct(2, { available: false }), mockProduct(3), mockProduct(4)] };
+    const el = row(renderBlock({ fallback_collection: fallback, limit: 3 }));
+    expect([...el.querySelectorAll("[data-track] [data-setu-rec-item]")].map((a) => a.getAttribute("data-product-id"))).toEqual(["1", "3"]);
+    expect(row(renderBlock()).querySelectorAll("[data-setu-rec-item]")).toHaveLength(0);
+  });
+
+  it("explains itself in the theme editor only", () => {
+    expect(row(renderBlock({}, { request: { page_type: "index", design_mode: true } })).querySelector(".setu-rec__note")).not.toBeNull();
+    expect(row(renderBlock()).querySelector(".setu-rec__note")).toBeNull();
+  });
+
+  it("has a schema the theme editor accepts", () => {
+    const schema = blockSchema();
+    expect(schema.name.length).toBeLessThanOrEqual(25);
+    expect(schema).toMatchObject({ target: "section", javascript: "recs.js", stylesheet: "recs.css" });
+    expect(schema.settings.map((s) => s.id)).toEqual(["list", "heading", "limit", "fallback_collection", "show_vendor"]);
+    // Every list the server knows can be chosen, and nothing else.
+    expect(schema.settings[0].options!.map((o) => o.value).sort()).toEqual(["auto", ...SECTION_KEYS].sort());
+    for (const asset of ["recs.js", "recs.css", "bridge.js"]) {
+      const size = statSync(fileURLToPath(new URL(`../extensions/discovery-theme/assets/${asset}`, import.meta.url))).size;
+      expect(size, `${asset} must stay under Shopify's 10 KB advice for app scripts`).toBeLessThan(10_000);
+    }
+    expect(read("blocks/recommendations.liquid")).not.toMatch(/\bSetu\b(?! Store)/); // the brand is always "Setu Store"
+  });
+});
