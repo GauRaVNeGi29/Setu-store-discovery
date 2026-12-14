@@ -158,7 +158,7 @@ describe("recommendation rows", () => {
     expect(param(requests[1], "exclude")).toBe("4,5");
   });
 
-  it("gives up after 4 seconds, moves on to the next row, and ignores an answer that comes too late", async () => {
+  it("after 4 seconds lets the next row go ahead; an answer that comes later is still shown, without repeats", async () => {
     const { rows, ids, requests, arrive } = page({ body: renderBlock() + renderBlock({ list: "new" }), replies: ["late", answer([9])] });
     await wait(20);
     expect(requests).toHaveLength(1); // the second row waits its turn
@@ -169,10 +169,22 @@ describe("recommendation rows", () => {
     expect(rows()[0].hidden).toBe(true);
     expect(requests).toHaveLength(2);
     expect(ids(rows()[1])).toEqual(["9"]);
-    arrive(answer([1, 2]));
+    arrive(answer([1, 9, 2]));
     await wait(20);
-    expect(rows()[0].hidden).toBe(true);
-    expect(ids(rows()[0])).toEqual([]);
+    expect(rows()[0].hidden).toBe(false);
+    expect(ids(rows()[0])).toEqual(["1", "2"]); // 9 is already in the other row
+    expect(rows()[0].getAttribute("data-request-id")).toBe("aaaaaaaa-aaaa-4aaa-8aaa-000000000001");
+    expect(requests).toHaveLength(2);
+  }, 8000);
+
+  it("a late answer replaces the fallback products", async () => {
+    const fallback = { products: [mockProduct(31), mockProduct(32)] };
+    const { rows, ids, arrive } = page({ body: renderBlock({ fallback_collection: fallback }), replies: ["late"] });
+    await wait(4100);
+    expect(ids(rows()[0])).toEqual(["31", "32"]);
+    arrive(answer([31, 5]));
+    await wait(20);
+    expect(ids(rows()[0])).toEqual(["31", "5"]); // its own fallback product may stay if it is recommended
   }, 8000);
 
   it("loads a row only when the visitor scrolls near it", async () => {

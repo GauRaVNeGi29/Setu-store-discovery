@@ -8,7 +8,8 @@
  *  - Rows are filled one after another, so no product appears in two rows.
  *  - A row far down the page is filled when the visitor scrolls near it.
  *  - If the app does not answer within 4 seconds, the row keeps its fallback
- *    products or hides. Nothing here can hold up or break the page.
+ *    products or hides, and the next row gets its turn. An answer that comes
+ *    later is still shown. Nothing here can hold up or break the page.
  *  - The visitor id is sent only if the cookie exists, and it exists only for
  *    visitors who accepted tracking. Everyone else gets the general lists.
  *  - Cards that were actually seen are reported to the pixel, which again only
@@ -104,6 +105,14 @@
     var list = result ? cards(result) : [];
     if (!list.length) return settle(row); // keep the fallback, if there is one
 
+    // What this row showed until now no longer counts; what other rows show is not repeated.
+    cards(row).forEach(function (card) {
+      var at = shown.indexOf(card.getAttribute('data-product-id'));
+      if (at >= 0) shown.splice(at, 1);
+    });
+    list = list.filter(function (card) { return shown.indexOf(card.getAttribute('data-product-id')) < 0; });
+    if (!list.length) return settle(row);
+
     var track = row.querySelector('[data-track]');
     track.textContent = '';
     list.forEach(function (card) {
@@ -144,31 +153,33 @@
     var row = queue.shift();
     if (!row) return;
     busy = true;
-    var done = false; // an answer that arrives after the time limit is ignored
-    function finish(html) {
-      if (done) return;
-      done = true;
+    var waiting = true;
+    function release() { // the next row's turn
+      if (!waiting) return;
+      waiting = false;
       clearTimeout(timer);
+      busy = false;
+      next();
+    }
+    function arrive(html) { // in time or late: a late answer still fills the row
       try {
         if (html) fill(row, html);
         else settle(row);
       } catch (e) {
         settle(row);
       }
-      busy = false;
-      next();
+      release();
     }
-    var controller = typeof AbortController === 'function' ? new AbortController() : null;
     var timer = setTimeout(function () {
-      if (controller) controller.abort();
-      finish('');
+      settle(row);
+      release();
     }, TIMEOUT_MS);
     try {
-      fetch(address(row), { credentials: 'same-origin', signal: controller ? controller.signal : undefined })
+      fetch(address(row), { credentials: 'same-origin' })
         .then(function (response) { return response.ok ? response.text() : ''; })
-        .then(finish, function () { finish(''); });
+        .then(arrive, function () { arrive(''); });
     } catch (e) {
-      finish('');
+      arrive('');
     }
   }
 

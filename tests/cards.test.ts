@@ -161,6 +161,15 @@ describe("app block", () => {
     ]);
   });
 
+  it("takes the full width inside the theme's block section, and no picture or title can widen the row", () => {
+    // Found on the dev store: the theme (Dwell) puts app blocks in a column that hugs its content.
+    // The row was as wide as its heading, then thousands of pixels wide once the pictures arrived.
+    const css = read("assets/recs.css").replace(/\s+/g, " ");
+    expect(css).toMatch(/\.shopify-app-block:has\(> \.setu-rec\) \{ width: 100%; min-width: 0; align-self: stretch; \}/);
+    expect(css).toMatch(/\.setu-rec__card \{[^}]*contain: inline-size;/);
+    expect(css).toMatch(/\.section--page-width > \.custom-section-content:has\(\.setu-rec\) \{ grid-column: 2 \/ 4; \}/);
+  });
+
   it("explains itself in the theme editor only", () => {
     expect(row(renderBlock({}, { request: { page_type: "index", design_mode: true } })).querySelector(".setu-rec__note")).not.toBeNull();
     expect(row(renderBlock()).querySelector(".setu-rec__note")).toBeNull();
