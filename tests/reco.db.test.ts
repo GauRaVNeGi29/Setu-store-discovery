@@ -468,11 +468,16 @@ describe("GET /apps/setu-discovery/recs", () => {
     await expect.poll(() => db.recRequest.count()).toBe(5);
   });
 
-  it("uses the customer id Shopify adds for a logged-in buyer", async () => {
+  it("uses the customer id Shopify adds for a logged-in buyer, but only in a browser that accepted tracking", async () => {
     await send(at(-60 * MINUTE), viewed("Turquoise Ring", { cust: "777" }), carted("Turquoise Ring", { cust: "777" }));
-    const body = await (await call(proxied({ placement: "home", logged_in_customer_id: "777" }))).json();
-    expect(body.personal_share).toBeGreaterThan(0.4);
-    await expect.poll(() => db.recRequest.count()).toBe(1); // let the log entry land before the next test starts
+    // A new browser of the same customer, with consent: it knows them at once.
+    const consented = await (await call(proxied({ placement: "home", vid: OTHER, logged_in_customer_id: "777" }))).json();
+    expect(consented.personal_share).toBeGreaterThan(0.4);
+    // The same customer in a browser without consent (no visitor id): nothing personal, and no id in the log.
+    const without = await (await call(proxied({ placement: "home", sid: uuid(5), logged_in_customer_id: "777" }))).json();
+    expect(without.personal_share).toBe(0);
+    await expect.poll(() => db.recRequest.count()).toBe(2); // let the log entries land before the next test starts
+    expect(await db.recRequest.findUniqueOrThrow({ where: { id: without.request_id } })).toMatchObject({ visitorId: null, sessionId: null });
   });
 
   it("refuses a request that Shopify did not sign, and a shop that is not allowed", async () => {

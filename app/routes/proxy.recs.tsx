@@ -11,7 +11,10 @@
  *
  * The answer holds product ids and handles in display order. The theme renders
  * the cards itself, so prices and availability always come from Shopify.
- * Without `vid` (no consent) the lists are the non-personal ones.
+ *
+ * Consent: the `_setu_vid` cookie exists only in a browser whose visitor accepted
+ * tracking. Without `vid` the lists are the non-personal ones, even for a
+ * logged-in customer whose other browsers we know.
  */
 import type { LoaderFunctionArgs } from "react-router";
 import db from "../db.server";
@@ -46,13 +49,15 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const sections = (params.get("sections") ?? "").split(",").filter((key): key is SectionKey => (SECTION_KEYS as readonly string[]).includes(key));
   const limit = Number(params.get("limit"));
 
+  const visitorId = uuid(params.get("vid"));
   try {
     const answer = await recommendFor(db, {
       shop,
       placement,
-      visitorId: uuid(params.get("vid")),
-      sessionId: uuid(params.get("sid")),
-      customerId: toId(params.get("logged_in_customer_id") ?? undefined),
+      visitorId,
+      sessionId: visitorId ? uuid(params.get("sid")) : null,
+      // With consent in this browser, a logged-in customer's other browsers count too.
+      customerId: visitorId ? toId(params.get("logged_in_customer_id") ?? undefined) : null,
       productId: id(params.get("product")),
       collectionTitle: params.get("collection_title")?.slice(0, 200) || null,
       // An empty "cart=" means an empty cart; no "cart" at all means the theme did not say.
