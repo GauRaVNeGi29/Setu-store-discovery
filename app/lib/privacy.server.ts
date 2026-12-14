@@ -3,13 +3,14 @@
  *
  *  - a visitor who withdraws consent is erased at once
  *  - Shopify's privacy webhooks erase a customer or the whole shop
- *  - a scheduled job removes events after 90 days and visitors 12 months
- *    after their last visit
+ *  - a scheduled job removes events and the recommendation log after 90 days,
+ *    and visitors 12 months after their last visit
  *
  * Every erasure leaves one DeletionLog row holding a hash, never the id itself.
  */
 import { createHash } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
+import { forgetCatalogue } from "./reco/catalogue.server";
 
 export const EVENT_RETENTION_DAYS = 90;
 export const VISITOR_RETENTION_DAYS = 365;
@@ -21,7 +22,9 @@ export type Erased = { visitors: number; events: number };
 
 export async function deleteVisitor(db: PrismaClient, shop: string, visitorId: string, reason: string): Promise<Erased> {
   const events = await db.event.count({ where: { shop, visitorId } });
-  // Sessions and events go with the visitor (ON DELETE CASCADE).
+  // Sessions and events go with the visitor (ON DELETE CASCADE). The record of
+  // what they were recommended is not tied to the visitor row, so it is removed here.
+  await db.recRequest.deleteMany({ where: { shop, visitorId } });
   const { count: visitors } = await db.visitor.deleteMany({ where: { shop, id: visitorId } });
   await db.deletionLog.create({
     data: { shop, subjectType: "visitor", subjectHash: hash(visitorId), reason, visitors, events: visitors ? events : 0 },
@@ -33,6 +36,7 @@ export async function deleteCustomer(db: PrismaClient, shop: string, customerId:
   const linked = await db.visitor.findMany({ where: { shop, customerId }, select: { id: true } });
   const ids = linked.map((v) => v.id);
   const events = ids.length ? await db.event.count({ where: { shop, visitorId: { in: ids } } }) : 0;
+  if (ids.length) await db.recRequest.deleteMany({ where: { shop, visitorId: { in: ids } } });
   const { count: visitors } = await db.visitor.deleteMany({ where: { shop, customerId } });
   await db.deletionLog.create({
     data: { shop, subjectType: "customer", subjectHash: hash(String(customerId)), reason, visitors, events },
@@ -44,6 +48,8 @@ export async function deleteShop(db: PrismaClient, shop: string, reason: string)
   const events = await db.event.count({ where: { shop } });
   const { count: visitors } = await db.visitor.deleteMany({ where: { shop } });
   await db.session.deleteMany({ where: { shop } });
+  await db.recRequest.deleteMany({ where: { shop } });
+  forgetCatalogue(shop);
   // The catalogue copy holds no personal data, but it belongs to the shop: remove it too.
   await db.product.deleteMany({ where: { shop } });
   await db.catalogueSync.deleteMany({ where: { shop } });
@@ -80,6 +86,8 @@ export async function purgeExpired(db: PrismaClient, now: Date = new Date()): Pr
   const { count: visitors } = await db.visitor.deleteMany({
     where: { lastSeenAt: { lt: new Date(now.getTime() - VISITOR_RETENTION_DAYS * DAY_MS) } },
   });
+  // The recommendation log is kept as long as the events it is measured against.
+  await db.recRequest.deleteMany({ where: { createdAt: { lt: new Date(now.getTime() - EVENT_RETENTION_DAYS * DAY_MS) } } });
   // Webhook delivery ids only need to outlive Shopify's retries (a few days).
   await db.webhookEvent.deleteMany({ where: { receivedAt: { lt: new Date(now.getTime() - 14 * DAY_MS) } } });
   if (events || visitors) {

@@ -120,6 +120,7 @@ export function toRecord(node: ShopifyProduct): ProductRecord | null {
       type: pick("type"),
       shopifyCreatedAt: new Date(node.createdAt),
       shopifyUpdatedAt: new Date(node.updatedAt),
+      publishedAt: node.publishedAt ? new Date(node.publishedAt) : null,
     },
     attributes,
   };

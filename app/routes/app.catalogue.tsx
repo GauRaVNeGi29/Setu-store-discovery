@@ -7,6 +7,7 @@ import db from "../db.server";
 import { catalogueOverview } from "../lib/catalogue/overview.server";
 import { fullSync } from "../lib/catalogue/sync.server";
 import { assertAllowedShop } from "../lib/guard.server";
+import { markCatalogueStale } from "../lib/reco/catalogue.server";
 
 /**
  * Phase 2 page: our copy of the catalogue and how well the clean-up rules
@@ -26,9 +27,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     return { started: false, message: "A sync is already running." };
   }
   // A large catalogue takes minutes: run in the background, the page polls.
-  void fullSync(db, admin.graphql, session.shop).catch((e) =>
-    console.error(`[discovery] catalogue sync failed for ${session.shop}:`, (e as Error).message),
-  );
+  void fullSync(db, admin.graphql, session.shop)
+    .then(() => markCatalogueStale(session.shop))
+    .catch((e) => console.error(`[discovery] catalogue sync failed for ${session.shop}:`, (e as Error).message));
   return { started: true, message: "Sync started." };
 };
 

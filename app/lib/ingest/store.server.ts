@@ -6,8 +6,10 @@
  *  - a repeat view of one product within 30 seconds counts once
  *  - a session id belongs to the visitor that first used it
  *  - a visitor with many page views and no other activity is marked as a bot
+ *  - reports about recommendations (seen, clicked) are also noted in the recommendation log
  */
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { recordFeedback } from "../reco/log.server";
 import type { CleanBatch, CleanEvent } from "./schema";
 
 export const REPEAT_VIEW_WINDOW_MS = 30_000;
@@ -74,6 +76,8 @@ export async function storeBatch(db: PrismaClient, batch: CleanBatch, now: Date 
         });
       }
       storedForVisitor += count;
+      // "This recommendation was seen" and "… was clicked" also update the recommendation log.
+      if (fresh.some((e) => e.name.startsWith("setu:rec_"))) await recordFeedback(db, shop, fresh, now);
     }
 
     if (storedForVisitor > 0) {
