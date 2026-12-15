@@ -38,11 +38,11 @@ import { attributesOfText, type Dim, type Profile } from "./profile";
 export const PLACEMENTS = ["home", "product", "collection", "cart", "search"] as const;
 export type Placement = (typeof PLACEMENTS)[number];
 
-export const SECTION_KEYS = ["for_you", "similar", "complementary", "more_from_seller", "sellers", "new", "popular", "search"] as const;
+export const SECTION_KEYS = ["for_you", "similar", "complementary", "more_from_seller", "sellers", "new", "popular", "search", "again"] as const;
 export type SectionKey = (typeof SECTION_KEYS)[number];
 
 /** Why a product is in a list. Logged with every answer. */
-export type Source = "personal" | "explore" | "popular" | "new" | "similar" | "complement" | "seller" | "search" | "curated";
+export type Source = "personal" | "explore" | "popular" | "new" | "similar" | "complement" | "seller" | "search" | "curated" | "ordered" | "carted";
 
 /** What the team set by hand for visitors we know too little about (the First-time visitors page). */
 export type FirstVisit = {
@@ -68,6 +68,13 @@ export type Reco = {
 export type Section = {
   key: SectionKey;
   title: string;
+  /**
+   * The same heading with the place for the customer's first name marked
+   * "{name}", when the team's heading for logged-in customers asks for it.
+   * Only the storefront can fill it in (Shopify knows the name, this app never
+   * sees it); `title` is the version without a name.
+   */
+  titleWithName?: string;
   items: Reco[];
   /**
    * True when too few sellers had anything for this list (the candles of a
@@ -98,6 +105,8 @@ export type Context = {
   firstVisit?: FirstVisit | null;
   /** Spread the places across sellers. Default: the setting in config (off). */
   sellerSpread?: boolean;
+  /** The team's heading for the main row of a logged-in customer. Only set when the customer is logged in. */
+  loggedInHeading?: string | null;
 };
 
 export type Result = { sections: Section[]; share: number; n: number };
@@ -449,6 +458,29 @@ const blocked = (S: State, ...more: Iterable<string>[]): Set<string> => {
  * spread evenly among popular and new products, which double as exploration.
  */
 function forYou(S: State): Section {
+  const built = mainRow(S);
+  // A logged-in customer's row carries the team's heading for them, whatever is in it.
+  const own = S.ctx.loggedInHeading?.replace(/\s+/g, " ").trim();
+  if (!own || built.items.length === 0) return built;
+  const title = withoutName(own);
+  if (!title) return built;
+  return own.includes(NAME) ? { ...built, title, titleWithName: own } : { ...built, title };
+}
+
+/** Where the customer's first name goes in a heading. */
+export const NAME = "{name}";
+
+/** "Picked for you, {name}" → "Picked for you": the heading for a customer whose name is not known. */
+export function withoutName(heading: string): string {
+  const text = heading
+    .replace(/[\s,]*\{name\}/g, "")
+    .replace(/\s+/g, " ")
+    .replace(/^[\s,.:;!?–-]+/, "")
+    .trim();
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function mainRow(S: State): Section {
   const personal = personalStream(S, S.index.available);
   const discovery = discoveryStream(S, S.index.available, true);
   const k = S.size;
@@ -584,6 +616,27 @@ function sellers(S: State): Section {
   return section("sellers", title, picker, order);
 }
 
+/**
+ * What this visitor ordered or put in the cart before, latest first: to order
+ * again, or to pick up where they left off. The one list that shows products
+ * the others leave out on purpose.
+ */
+function again(S: State): Section {
+  const orders = S.profile.history.some((h) => h.how === "ordered");
+  const carts = S.profile.history.some((h) => h.how === "carted");
+  const title = orders && carts ? "Your orders and cart picks" : orders ? "Order again" : "Pick up where you left off";
+  const out: Cand[] = S.profile.history.flatMap((h, i) => {
+    const p = S.index.byId.get(h.id);
+    if (!p?.available) return [];
+    return [{ p, score: 1 - i / 1000, source: h.how, reason: h.how === "ordered" ? "Ordered before" : "Added to the cart before" }];
+  });
+  // Left out: what is already on the page, the product being looked at and,
+  // on the cart page, what is in the cart right there.
+  const skip = new Set([...(S.ctx.exclude ?? []), ...S.placed, ...(S.ctx.cartIds ?? []), ...(S.ctx.productId ? [S.ctx.productId] : [])]);
+  const picker = new Picker(S.size, { seller: false, attributes: false }, skip);
+  return section("again", title, picker, out);
+}
+
 /** Products on sale for less than 30 days: those matching the profile first, then the rest. */
 function fresh(S: State): Section {
   const recent = S.index.available.filter((p) => freshness(p, S.ctx.now) > 0);
@@ -693,6 +746,7 @@ const BUILDERS: Record<SectionKey, (S: State) => Section> = {
   similar,
   complementary,
   more_from_seller: moreFromSeller,
+  again,
   sellers,
   new: fresh,
   popular,

@@ -12,6 +12,8 @@ const SOURCE: Record<string, string> = {
   seller: "Seller they like",
   search: "Their search",
   curated: "Hand-picked",
+  ordered: "Ordered before",
+  carted: "Was in their cart",
 };
 /** Lists that are about one or a few sellers by design: the seller limits do not apply to them. */
 const SELLER_LISTS = new Set(["sellers", "more_from_seller"]);

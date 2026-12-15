@@ -155,6 +155,23 @@
 .setu-rec__arrow--next {
   right: 8px;
 }
+/*
+ * Several lines instead of one: a grid of four products in a line (two on a
+ * phone). Nothing scrolls sideways, so there are no arrows.
+ */
+.setu-rec--grid .setu-rec__track {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px var(--setu-rec-gap);
+  overflow: visible;
+  scroll-snap-type: none;
+}
+.setu-rec--grid .setu-rec__arrow {
+  display: none;
+}
+.setu-rec--grid[data-loading] .setu-rec__track:empty {
+  min-height: calc(((100vw - 2 * var(--page-margin, 16px)) / 2 * 1.25 + 5rem) * var(--setu-rec-lines, 3) * 2);
+}
 .setu-rec__note {
   margin: 8px var(--setu-rec-end) 0 var(--setu-rec-start);
   font-size: 0.85em;
@@ -178,5 +195,14 @@
 @media (min-width: 990px) {
   .setu-rec {
     --setu-rec-columns: 4;
+  }
+}
+@media (min-width: 750px) {
+  .setu-rec--grid .setu-rec__track {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 32px var(--setu-rec-gap);
+  }
+  .setu-rec--grid[data-loading] .setu-rec__track:empty {
+    min-height: calc(((100vw - 2 * var(--page-margin, 16px)) / 4 * 1.25 + 5rem) * var(--setu-rec-lines, 3));
   }
 }

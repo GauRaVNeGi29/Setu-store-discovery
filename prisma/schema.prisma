@@ -257,6 +257,7 @@ model RecItem {
 
 /// What the team set by hand for visitors we know nothing about yet: the
 /// heading of their main row and the products shown first in it.
+/// Also holds the heading of the main row for logged-in customers.
 model FirstVisitList {
   shop       String   @id
   /// Empty: the usual heading ("Popular and new").
@@ -265,6 +266,8 @@ model FirstVisitList {
   productIds BigInt[]
   /// Fill the places after the picked products automatically.
   fill       Boolean  @default(true)
+  /// Heading of the main row for a logged-in customer. "{name}" marks the place of their first name.
+  loggedInHeading String?
   updatedAt  DateTime @updatedAt
 }
 
