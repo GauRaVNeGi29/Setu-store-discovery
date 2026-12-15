@@ -348,7 +348,8 @@ describe("the team's preview", () => {
     expect(preview.interests.find((row) => row.dimension === "keyword")!.values[0].value).toBe("silver earrings");
     expect(preview.facts.cart).toEqual([product("Turquoise Stud Earrings").title]);
     expect(preview.home.map((s) => s.key)).toEqual(["for_you", "similar", "sellers", "new"]);
-    expect(preview.home[0].spread).toMatchObject({ mostInFirstSlots: 2, most: 3, limit: 3 });
+    expect(preview.home[0].spread.limit).toBeNull(); // no limit per seller
+    expect(preview.home[0].spread.most).toBeGreaterThan(3); // the best matches, whoever sells them
     expect(preview.product!.title).toBe(product("925 Sterling Silver Minimalist Stud Earrings").title); // the product viewed last
     expect(preview.product!.sections[0].key).toBe("similar");
     expect(preview.activity[0]).toMatchObject({ what: "Added to cart", detail: product("Turquoise Stud Earrings").title });
@@ -376,7 +377,8 @@ describe("the Visitors pages", () => {
     expect(html).toContain(`href="/app/visitors/${PHONE}"`);
     expect(html).toContain("Popular and new");
     expect(html).toContain(`href="https://${SHOP}/products/p-`);
-    expect(html).toContain("in the first 8 places: 1 (limit 2)");
+    expect(html).toContain("There is no limit per seller");
+    expect(html).not.toContain("(limit");
     expect((html.match(/<tr/g) ?? []).length).toBeGreaterThanOrEqual(15); // the visitor, twelve products, two header rows
 
     expect(text(render(VisitorsPage, { shop: SHOP, visitors: [], preview: [] }))).toContain("No visitors yet.");
@@ -394,7 +396,7 @@ describe("the Visitors pages", () => {
       "Recommended for you",
       "Based on your recent browsing",
       "More from sellers you like",
-      "This list is about these sellers",
+      "There is no limit per seller: the best products are shown, whoever sells them.",
       `What they would see on the page of "925 Sterling Silver Minimalist Stud Earrings"`,
       "Similar products",
       "Added to cart",
@@ -494,7 +496,6 @@ describe("what the team sets for first-time visitors", () => {
         "What a first-time visitor gets on the home page now",
         "Hand-picked",
         "Picked by the team",
-        "Hand-picked products are shown as chosen",
       ]) {
         expect(html, expected).toContain(expected);
       }

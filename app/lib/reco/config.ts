@@ -58,6 +58,18 @@ export const MAX_CAROUSEL_SIZE = 24;
  * broken. Only a list that would be too short to show at all is topped up.
  */
 export const MIN_LIST_SIZE = 4;
+/**
+ * Spreading the places across sellers. Switched off on 15 Dec 2026 by the
+ * owner's decision: a list holds the best products, whoever sells them, even
+ * when that means many from one seller.
+ *
+ * Set to true to bring back all of it together: the two limits below, the
+ * sellers taking turns among popular and new products, a seller the visitor
+ * has not seen counting as "something different", and the popularity discount
+ * for sellers with large catalogues.
+ */
+export const SELLER_SPREAD: boolean = false;
+
 /** At most 2 products of one seller in the first 8 places … */
 export const SELLER_FIRST_SLOTS = 8;
 export const SELLER_MAX_IN_FIRST_SLOTS = 2;

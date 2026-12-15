@@ -6,7 +6,7 @@
  * the result for a few minutes.
  */
 import { OTHER } from "../catalogue/normalise";
-import { DAY_MS, FRESH_DAYS } from "./config";
+import { SELLER_SPREAD, DAY_MS, FRESH_DAYS } from "./config";
 
 /** One product as read from the database. `attrs` are "dimension:value" strings. */
 export type ProductRow = {
@@ -43,7 +43,7 @@ export type IndexedProduct = {
   since: number;
   /** Viewers + 3 × carters. */
   views: number;
-  /** Popularity from 0 to 1: within its category, adjusted for the size of the seller's catalogue. */
+  /** Popularity from 0 to 1: within its category (with seller spreading on, adjusted for the size of the seller's catalogue). */
   popularity: number;
   /** Words of the title, type and attributes, for matching searches. */
   tokens: Set<string>;
@@ -146,7 +146,13 @@ function median(values: number[]): number {
   return sorted[Math.floor(sorted.length / 2)];
 }
 
-export function buildIndex(rows: ProductRow[], popularity: PopularityRow[] = [], now: number = Date.now()): CatalogueIndex {
+export function buildIndex(
+  rows: ProductRow[],
+  popularity: PopularityRow[] = [],
+  now: number = Date.now(),
+  /** Discount the popularity of sellers with large catalogues. Part of seller spreading (config). */
+  sellerSpread: boolean = SELLER_SPREAD,
+): CatalogueIndex {
   const views = new Map(popularity.map((p) => [p.id, Number(p.viewers) + 3 * Number(p.carters)]));
 
   const products: IndexedProduct[] = rows.map((row) => {
@@ -179,14 +185,14 @@ export function buildIndex(rows: ProductRow[], popularity: PopularityRow[] = [],
   const sellerSize = new Map<string, number>();
   for (const p of available) sellerSize.set(p.vendor, (sellerSize.get(p.vendor) ?? 0) + 1);
 
-  // Popularity: views within the category, discounted for sellers with large
-  // catalogues so that they do not lead every list by sheer volume.
+  // Popularity: views within the category. With seller spreading on, discounted
+  // for sellers with large catalogues so that they do not lead every list by sheer volume.
   const typical = median([...sellerSize.values()]);
   const best = new Map<string, number>();
   const adjusted = new Map<string, number>();
   for (const p of available) {
     if (!p.views) continue;
-    const sizeFactor = Math.min(1.5, Math.max(0.5, Math.sqrt(typical / (sellerSize.get(p.vendor) ?? 1))));
+    const sizeFactor = sellerSpread ? Math.min(1.5, Math.max(0.5, Math.sqrt(typical / (sellerSize.get(p.vendor) ?? 1)))) : 1;
     const value = p.views * sizeFactor;
     adjusted.set(p.id, value);
     best.set(p.category, Math.max(best.get(p.category) ?? 0, value));

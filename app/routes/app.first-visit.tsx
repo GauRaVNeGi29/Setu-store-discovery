@@ -187,7 +187,7 @@ export default function FirstVisit() {
         <s-checkbox
           ref={fill}
           label="Fill the remaining places automatically"
-          details="With popular and new products, at most three per seller counting your picks. Switched off, the row shows only your picks."
+          details="With popular and new products. Switched off, the row shows only your picks."
           {...(data.fill ? { checked: true } : {})}
         />
       </s-section>
@@ -200,7 +200,7 @@ export default function FirstVisit() {
       </s-section>
 
       <s-section heading="What a first-time visitor gets on the home page now">
-        <s-paragraph>The saved version. Automatic places rotate from day to day and between visitors, so every seller gets seen.</s-paragraph>
+        <s-paragraph>The saved version. Automatic places change from day to day and between visitors.</s-paragraph>
         <RecoSections sections={data.preview} shop={data.shop} />
       </s-section>
     </s-page>

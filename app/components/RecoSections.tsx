@@ -54,7 +54,9 @@ export function RecoSections({ sections, shop }: { sections: PreviewSection[]; s
           </table>
           <s-paragraph>
             Sellers: {section.spread.sellers.map(([vendor, count]) => `${vendor} ${count}`).join(", ")}.{" "}
-            {section.items.some((item) => item.source === "curated")
+            {section.spread.limit === null
+              ? "There is no limit per seller: the best products are shown, whoever sells them."
+              : section.items.some((item) => item.source === "curated")
               ? "Hand-picked products are shown as chosen; the seller limits apply to the places filled in automatically."
               : section.toppedUp
               ? "Too few sellers have anything for this list, so the limits were loosened just enough to show four products."

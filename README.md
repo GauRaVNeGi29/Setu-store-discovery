@@ -2,7 +2,7 @@
 
 Personalised product discovery for Setu Store: tracks each visitor's browsing
 (with consent), builds an interest profile, and recommends products in a way
-that spreads exposure across sellers, in rows of product cards on the storefront.
+in rows of product cards on the storefront.
 
 Full research and design: https://claude.ai/artifact/4qqbiXJMa5dpaAvVegbeKN
 
@@ -38,8 +38,8 @@ Not built yet: production rollout (phase 5, separately approved).
 A visitor with fewer than three interactions gets the row "Popular and new". On the **First-time visitors**
 page the team can give that row its own heading and pick products to come first, in a chosen order.
 
-- Picks are shown as chosen: the seller limits do not judge them, but they count when the rest of the row is
-  filled automatically (which can be switched off).
+- Picks are shown as chosen, in the team's order; the rest of the row is filled automatically (which can be
+  switched off).
 - A pick that is sold out or unpublished is skipped until it is back. One that is in the visitor's cart, already
   on the page, or was shown to them three times without a click is left out for that visitor.
 - Visitors we know (three or more interactions) are unaffected: their row is "Recommended for you".
@@ -73,14 +73,18 @@ The "Setu Store Discovery" app embed must be on as well (it reports clicks).
 
 All of these are in `app/lib/reco/config.ts` and are tested on ten scripted buyer journeys (`tests/journeys.test.ts`).
 
-- At most 2 products of one seller in the first 8 places of a list, and at most 30% of a list.
+- **No limit per seller** (owner's decision, 15 Dec 2026): a list holds the best products, whoever sells them,
+  even when many are from one seller. The earlier rules (at most 2 of one seller in the first 8 places and 30%
+  of a list, sellers taking turns among popular and new products, a popularity discount for large catalogues)
+  are still in the code behind one switch, `SELLER_SPREAD` in `app/lib/reco/config.ts`, set to `false`.
 - Personal picks take `n / (n + 5)` of a list, `n` being what is known about the visitor
   (a product view is 1 point, a search 2, an add to cart 4, an order 8). The rest is popular and new products.
-- At least 2 of every 10 places go to categories or sellers the visitor has not touched.
+- At least 2 of every 10 places go to categories the visitor has not touched.
 - No single type, material, stone or style fills more than 60% of a personalised list.
 - Nothing that is in the cart, was bought, was taken out of the cart in the last week,
   or was shown three times in a week without a click.
-- A first-time visitor gets popular and new products with the sellers taking turns.
+- A first-time visitor gets the most popular and newest products, best first (after any products the team
+  picked by hand). Equally good products change places from day to day and between visitors.
   The order changes from day to day and between visitors.
 - The rules come before a full list: a list is left short rather than broken.
   Only a list that would hold fewer than four products is topped up, and it is marked.

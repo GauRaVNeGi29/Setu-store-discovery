@@ -1,12 +1,22 @@
 /**
  * The ranking: every rule from the proposal, on a fixture marketplace where
  * one seller holds 38% of the catalogue. Pure functions, no database.
+ *
+ * Seller spreading is switched ON for this file (it is off in config since
+ * 15 Dec 2026; tests/no-seller-limits.test.ts covers the setting in force).
+ * These tests keep the switch working for the day it is turned back on.
  */
 import { describe, expect, it } from "vitest";
-import { buildIndex, hash01, slug, tokenise, type ProductRow } from "../app/lib/reco/catalogue";
+import { buildIndex as build, hash01, slug, tokenise, type CatalogueIndex, type PopularityRow, type ProductRow } from "../app/lib/reco/catalogue";
 import { buildProfile, type EventRow } from "../app/lib/reco/profile";
-import { DEFAULT_SECTIONS, recommend, sellerLimit, sellerSpread, similarity, type Context, type Reco, type Result, type SectionKey } from "../app/lib/reco/rank";
-import { DAY, INDEX, MINUTE, NOW, POPULARITY, ROWS, addToCart, checkout, event, product, removeFromCart, search, silverEarringsVisit, view } from "./fixtures/catalogue";
+import { DEFAULT_SECTIONS, recommend as engine, sellerLimit, sellerSpread, similarity, type Context, type Reco, type Result, type SectionKey } from "../app/lib/reco/rank";
+import { DAY, SPREAD_INDEX as INDEX, MINUTE, NOW, POPULARITY, ROWS, addToCart, checkout, event, product as plain, removeFromCart, search, silverEarringsVisit, view } from "./fixtures/catalogue";
+
+const buildIndex = (rows: ProductRow[], popularity: PopularityRow[] = [], now: number = NOW) => build(rows, popularity, now, true);
+const recommend = (index: CatalogueIndex, profile: Parameters<typeof engine>[1], ctx: Context): Result => engine(index, profile, { sellerSpread: true, ...ctx });
+
+/** A product by its title, as this file's index (seller spreading on) holds it. */
+const product = (title: string) => INDEX.byId.get(plain(title).id)!;
 
 const run = (events: EventRow[], ctx: Partial<Context> = {}): Result =>
   recommend(INDEX, buildProfile(events, INDEX, { now: ctx.now ?? NOW, sessionId: "another-visit" }), { placement: "home", now: NOW, seed: "visitor-1", ...ctx });

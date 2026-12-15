@@ -67,8 +67,8 @@ export default function Visitors() {
 
       <s-section heading="What a first-time visitor would see on the home page">
         <s-paragraph>
-          With nothing known about a visitor, the lists hold popular and new products with the sellers taking turns. The
-          order changes from day to day and between visitors, so every seller gets seen.
+          With nothing known about a visitor, the lists hold popular and new products, the best first. Products that
+          are equally good change places from day to day and between visitors.
         </s-paragraph>
         <RecoSections sections={preview} shop={shop} />
       </s-section>

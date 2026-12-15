@@ -6,12 +6,17 @@
  * pages the buyer would open next. Every answer is checked against the rules;
  * each journey also checks what it is about.
  *
+ * Seller spreading is switched ON here (off in config since 15 Dec 2026; the
+ * setting in force is covered by tests/no-seller-limits.test.ts).
+ *
  * To read the lists themselves:  REVIEW=1 npx vitest run tests/journeys.test.ts --silent=false
  */
 import { afterAll, describe, expect, it } from "vitest";
 import { buildProfile, type EventRow } from "../app/lib/reco/profile";
-import { recommend, sellerLimit, sellerSpread, type Context, type Reco, type Result, type SectionKey } from "../app/lib/reco/rank";
-import { DAY, INDEX, MINUTE, NOW, addToCart, checkout, event, product, removeFromCart, search, sellerPage, silverEarringsVisit, view } from "./fixtures/catalogue";
+import { recommend as engine, sellerLimit, sellerSpread, type Context, type Reco, type Result, type SectionKey } from "../app/lib/reco/rank";
+import { DAY, SPREAD_INDEX as INDEX, MINUTE, NOW, addToCart, checkout, event, product, removeFromCart, search, sellerPage, silverEarringsVisit, view } from "./fixtures/catalogue";
+
+const recommend = (index: typeof INDEX, profile: Parameters<typeof engine>[1], ctx: Context): Result => engine(index, profile, { sellerSpread: true, ...ctx });
 
 const SELLER_LISTS = new Set<SectionKey>(["sellers", "more_from_seller"]);
 const review: string[] = [];

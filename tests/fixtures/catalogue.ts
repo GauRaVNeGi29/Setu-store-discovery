@@ -163,6 +163,8 @@ export const POPULARITY: PopularityRow[] = [
 ];
 
 export const INDEX: CatalogueIndex = buildIndex(ROWS, POPULARITY, NOW);
+/** The same catalogue as the engine sees it with seller spreading switched on (off by default, see config). */
+export const SPREAD_INDEX: CatalogueIndex = buildIndex(ROWS, POPULARITY, NOW, true);
 
 /** The fixture product whose title starts with `title`. */
 export function product(title: string): IndexedProduct {
