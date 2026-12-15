@@ -30,6 +30,7 @@ import {
   SELLER_FIRST_SLOTS,
   SELLER_MAX_IN_FIRST_SLOTS,
   SELLER_MAX_SHARE,
+  SELLER_SPREAD,
   SIMILAR_SEEDS,
 } from "./config";
 import { attributesOfText, type Dim, type Profile } from "./profile";
@@ -95,6 +96,8 @@ export type Context = {
   /** Visitor id. Lists rotate from day to day and differ between visitors, so every seller gets seen. */
   seed?: string | null;
   firstVisit?: FirstVisit | null;
+  /** Spread the places across sellers. Default: the setting in config (off). */
+  sellerSpread?: boolean;
 };
 
 export type Result = { sections: Section[]; share: number; n: number };
@@ -267,6 +270,8 @@ type State = {
   profile: Profile;
   ctx: Context;
   size: number;
+  /** Seller spreading is on: limits per seller, sellers taking turns. */
+  spread: boolean;
   seed: string;
   /** Never shown: in the cart, bought, just removed, ignored, already on the page, the product being viewed. */
   hard: Set<string>;
@@ -332,9 +337,12 @@ function personalStream(S: State, pool: IndexedProduct[], source: Source = "pers
 }
 
 /**
- * Products for the non-personal part of a list: popular and new ones, with
- * the sellers taking turns so that the first places hold as many different
- * sellers as possible. The order rotates with the seed.
+ * Products for the non-personal part of a list: popular and new ones, best
+ * first. Products that are equally good change places from day to day and
+ * from visitor to visitor (the seed), so the same few are not shown to everyone.
+ *
+ * With seller spreading on, the sellers take turns, so that the first places
+ * hold as many different sellers as possible.
  */
 function discoveryStream(S: State, pool: IndexedProduct[], untouchedFirst: boolean): Cand[] {
   const { now } = S.ctx;
@@ -348,8 +356,12 @@ function discoveryStream(S: State, pool: IndexedProduct[], untouchedFirst: boole
   const touchedCategory = (p: IndexedProduct) => S.profile.scores.category.has(p.category);
   const hasProfile = S.profile.scores.category.size + S.profile.scores.seller.size > 0;
 
+  // "Something different" for exploration: a category the visitor has not touched and,
+  // with seller spreading on, also a seller they have not touched.
+  const familiar = (p: IndexedProduct) => touchedCategory(p) && (!S.spread || touchedSeller(p));
+
   const describe = (p: IndexedProduct): Pick<Cand, "source" | "reason"> => {
-    if (hasProfile && !(touchedSeller(p) && touchedCategory(p))) {
+    if (hasProfile && !familiar(p)) {
       return { source: "explore", reason: !touchedCategory(p) ? `Something different: ${p.category}` : `A seller not seen yet: ${p.vendor}` };
     }
     if (p.popularity >= 0.25) return { source: "popular", reason: "Popular with other buyers" };
@@ -358,6 +370,9 @@ function discoveryStream(S: State, pool: IndexedProduct[], untouchedFirst: boole
   };
 
   const turns = (products: IndexedProduct[]): Cand[] => {
+    if (!S.spread) {
+      return [...products].sort((a, b) => value(b) - value(a) || a.id.localeCompare(b.id)).map((p) => ({ p, score: value(p), ...describe(p) }));
+    }
     const bySeller = new Map<string, IndexedProduct[]>();
     for (const p of products) {
       const list = bySeller.get(p.vendor);
@@ -381,8 +396,8 @@ function discoveryStream(S: State, pool: IndexedProduct[], untouchedFirst: boole
 
   const fresh = pool.filter((p) => !S.viewed.has(p.id));
   if (!untouchedFirst || !hasProfile) return turns(fresh);
-  // For exploration: products from a category or a seller the visitor has not touched lead.
-  return [...turns(fresh.filter((p) => !(touchedSeller(p) && touchedCategory(p)))), ...turns(fresh.filter((p) => touchedSeller(p) && touchedCategory(p)))];
+  // For exploration: products the visitor is not familiar with lead.
+  return [...turns(fresh.filter((p) => !familiar(p))), ...turns(fresh.filter(familiar))];
 }
 
 /**
@@ -449,7 +464,7 @@ function forYou(S: State): Section {
     picker.finish(personal, discovery);
     return picker;
   };
-  const rules = { seller: true, attributes: "all" } as const;
+  const rules = { seller: S.spread, attributes: "all" } as const;
   const picker = mix(new Picker(k, rules, blocked(S)));
 
   const personalised = S.profile.positives >= MIN_POSITIVE_INTERACTIONS && picker.items.some((c) => c.source === "personal");
@@ -497,7 +512,7 @@ function similar(S: State): Section {
   out.sort((a, b) => b.score - a.score || a.p.id.localeCompare(b.p.id));
 
   // On a product page a product seen before is still a fair alternative; elsewhere the list is for finding new ones.
-  const picker = new Picker(S.size, { seller: true, attributes: false }, blocked(S, seeds.map((s) => s.id), here ? [] : S.viewed));
+  const picker = new Picker(S.size, { seller: S.spread, attributes: false }, blocked(S, seeds.map((s) => s.id), here ? [] : S.viewed));
   return section("similar", title, picker, out);
 }
 
@@ -525,7 +540,7 @@ function complementary(S: State): Section {
   }
   out.sort((a, b) => b.score - a.score || a.p.id.localeCompare(b.p.id));
 
-  const picker = new Picker(S.size, { seller: true, attributes: false }, blocked(S, bases.map((b) => b.id)));
+  const picker = new Picker(S.size, { seller: S.spread, attributes: false }, blocked(S, bases.map((b) => b.id)));
   return section("complementary", title, picker, out);
 }
 
@@ -574,7 +589,7 @@ function fresh(S: State): Section {
   const recent = S.index.available.filter((p) => freshness(p, S.ctx.now) > 0);
   const matching = personalStream(S, recent, "new").filter((c) => !S.viewed.has(c.p.id));
   const rest = discoveryStream(S, recent, false).map((c) => ({ ...c, source: "new" as const, reason: "New this month" }));
-  const picker = new Picker(S.size, { seller: true, attributes: "all" }, blocked(S));
+  const picker = new Picker(S.size, { seller: S.spread, attributes: "all" }, blocked(S));
   const places = matching.length ? Math.round(S.profile.share * S.size) : 0;
   for (let i = 0; i < places; i++) picker.take(matching);
   return section("new", places ? "New, and matching your interests" : "New arrivals", picker, rest, matching);
@@ -605,7 +620,7 @@ function popular(S: State): Section {
     }))
     .sort((a, b) => b.score - a.score || a.p.id.localeCompare(b.p.id));
 
-  const picker = new Picker(S.size, { seller: true, attributes: false }, blocked(S));
+  const picker = new Picker(S.size, { seller: S.spread, attributes: false }, blocked(S));
   return section("popular", label ? `Popular in ${label}` : "Popular right now", picker, out);
 }
 
@@ -669,7 +684,7 @@ function search(S: State): Section {
         .sort((a, b) => b.score - a.score || a.p.id.localeCompare(b.p.id));
     }
   }
-  const picker = new Picker(S.size, { seller: true, attributes: false }, taken);
+  const picker = new Picker(S.size, { seller: S.spread, attributes: false }, taken);
   return section("search", title, picker, out);
 }
 
@@ -711,6 +726,7 @@ export function recommend(index: CatalogueIndex, profile: Profile, ctx: Context)
     profile,
     ctx,
     size,
+    spread: ctx.sellerSpread ?? SELLER_SPREAD,
     seed: `${ctx.seed ?? ""}|${Math.floor(ctx.now / DAY_MS)}`,
     hard,
     viewed: new Set(profile.viewed),

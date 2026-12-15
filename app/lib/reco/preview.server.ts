@@ -4,13 +4,13 @@
  */
 import type { PrismaClient } from "@prisma/client";
 import { getCatalogue } from "./catalogue.server";
-import { FIRST_VISIT_HEADING, MAX_FIRST_VISIT_PICKS, MAX_HEADING_LENGTH } from "./config";
+import { FIRST_VISIT_HEADING, MAX_FIRST_VISIT_PICKS, MAX_HEADING_LENGTH, SELLER_SPREAD } from "./config";
 import { getFirstVisit } from "./first-visit.server";
 import { DIMENSIONS, topValues, type Dim } from "./profile";
 import { sellerLimit, sellerSpread, type Section } from "./rank";
 import { recommendFor } from "./recommend.server";
 
-export type PreviewSection = Section & { spread: { sellers: [string, number][]; mostInFirstSlots: number; most: number; limit: number } };
+export type PreviewSection = Section & { spread: { sellers: [string, number][]; mostInFirstSlots: number; most: number; limit: number | null } };
 
 function withSpread(sections: Section[]): PreviewSection[] {
   return sections.map((section) => {
@@ -21,7 +21,8 @@ function withSpread(sections: Section[]): PreviewSection[] {
         sellers: Object.entries(spread.sellers).sort((a, b) => b[1] - a[1]),
         mostInFirstSlots: spread.mostInFirstSlots,
         most: spread.most,
-        limit: sellerLimit(),
+        // Null: no limit per seller (seller spreading is off).
+        limit: SELLER_SPREAD ? sellerLimit() : null,
       },
     };
   });
