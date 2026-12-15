@@ -4,6 +4,8 @@
  */
 import type { PrismaClient } from "@prisma/client";
 import { getCatalogue } from "./catalogue.server";
+import { FIRST_VISIT_HEADING, MAX_FIRST_VISIT_PICKS, MAX_HEADING_LENGTH } from "./config";
+import { getFirstVisit } from "./first-visit.server";
 import { DIMENSIONS, topValues, type Dim } from "./profile";
 import { sellerLimit, sellerSpread, type Section } from "./rank";
 import { recommendFor } from "./recommend.server";
@@ -29,6 +31,43 @@ function withSpread(sections: Section[]): PreviewSection[] {
 export async function newVisitorPreview(db: PrismaClient, shop: string): Promise<PreviewSection[]> {
   const answer = await recommendFor(db, { shop, placement: "home", log: "off" });
   return withSpread(answer.sections);
+}
+
+// --- The First-time visitors page --------------------------------------------
+
+export type Pick = {
+  id: string;
+  title: string;
+  vendor: string;
+  /** "ok": shown. "unavailable": sold out, draft or unpublished, skipped until it is back. "missing": not in our copy of the catalogue. */
+  state: "ok" | "unavailable" | "missing";
+};
+
+export type FirstVisitPage = {
+  heading: string;
+  defaultHeading: string;
+  fill: boolean;
+  picks: Pick[];
+  maxPicks: number;
+  maxHeading: number;
+  /** The home page's main row as a first-time visitor gets it right now. */
+  preview: PreviewSection[];
+};
+
+export async function firstVisitPage(db: PrismaClient, shop: string): Promise<FirstVisitPage> {
+  const [set, index, preview] = await Promise.all([getFirstVisit(db, shop), getCatalogue(db, shop), newVisitorPreview(db, shop)]);
+  return {
+    heading: set?.heading ?? "",
+    defaultHeading: FIRST_VISIT_HEADING,
+    fill: set?.fill ?? true,
+    picks: (set?.productIds ?? []).map((id) => {
+      const p = index.byId.get(id);
+      return p ? { id, title: p.title, vendor: p.vendor, state: p.available ? "ok" : "unavailable" } : { id, title: `Product ${id}`, vendor: "", state: "missing" };
+    }),
+    maxPicks: MAX_FIRST_VISIT_PICKS,
+    maxHeading: MAX_HEADING_LENGTH,
+    preview: preview.filter((section) => section.key === "for_you"),
+  };
 }
 
 export type VisitorList = { id: string; firstSeenAt: string; lastSeenAt: string; events: number; isBot: boolean; loggedIn: boolean }[];

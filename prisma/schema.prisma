@@ -246,13 +246,26 @@ model RecItem {
   section   String // for_you | similar | …
   position  Int
   productId BigInt
-  source    String // personal | explore | popular | new | similar | complement | seller | search
+  source    String // personal | explore | popular | new | similar | complement | seller | search | curated
 
   impressedAt DateTime? // the visitor saw it
   clickedAt   DateTime?
 
   @@id([requestId, section, position])
   @@index([productId])
+}
+
+/// What the team set by hand for visitors we know nothing about yet: the
+/// heading of their main row and the products shown first in it.
+model FirstVisitList {
+  shop       String   @id
+  /// Empty: the usual heading ("Popular and new").
+  heading    String?
+  /// In display order.
+  productIds BigInt[]
+  /// Fill the places after the picked products automatically.
+  fill       Boolean  @default(true)
+  updatedAt  DateTime @updatedAt
 }
 
 /// Proof that an erasure or export request was handled. Never holds the erased

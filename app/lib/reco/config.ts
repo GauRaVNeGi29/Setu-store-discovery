@@ -68,6 +68,12 @@ export const ATTRIBUTE_MAX_SHARE = 0.6;
 /** At least 2 of every 10 places go to categories or sellers the visitor has not touched. */
 export const EXPLORATION_SHARE = 0.2;
 
+/** Heading of the main row for a visitor we know too little about, unless the team set its own. */
+export const FIRST_VISIT_HEADING = "Popular and new";
+/** How many products the team can pick by hand for that row, and how long its heading can be. */
+export const MAX_FIRST_VISIT_PICKS = 24;
+export const MAX_HEADING_LENGTH = 60;
+
 /** A product counts as new for 30 days. */
 export const FRESH_DAYS = 30;
 /** Popularity looks at the last 30 days. */

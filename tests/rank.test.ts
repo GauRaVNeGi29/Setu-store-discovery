@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { buildIndex, hash01, slug, tokenise, type ProductRow } from "../app/lib/reco/catalogue";
 import { buildProfile, type EventRow } from "../app/lib/reco/profile";
 import { DEFAULT_SECTIONS, recommend, sellerLimit, sellerSpread, similarity, type Context, type Reco, type Result, type SectionKey } from "../app/lib/reco/rank";
-import { DAY, INDEX, MINUTE, NOW, ROWS, addToCart, checkout, event, product, removeFromCart, search, silverEarringsVisit, view } from "./fixtures/catalogue";
+import { DAY, INDEX, MINUTE, NOW, POPULARITY, ROWS, addToCart, checkout, event, product, removeFromCart, search, silverEarringsVisit, view } from "./fixtures/catalogue";
 
 const run = (events: EventRow[], ctx: Partial<Context> = {}): Result =>
   recommend(INDEX, buildProfile(events, INDEX, { now: ctx.now ?? NOW, sessionId: "another-visit" }), { placement: "home", now: NOW, seed: "visitor-1", ...ctx });
@@ -100,6 +100,96 @@ describe("a first-time visitor", () => {
     const share = (vendor: string) => (shown.get(vendor) ?? 0) / (200 * 12);
     for (const vendor of INDEX.sellerSize.keys()) expect(share(vendor), vendor).toBeGreaterThan(0.05);
     expect(share("Art Palace")).toBeLessThan(0.2); // 38% of the catalogue, well under 20% of the places
+  });
+});
+
+describe("what the team sets for first-time visitors", () => {
+  const ids = (...names: string[]) => names.map((name) => product(name).id);
+  const picks = ids("Bubble Candle", "Turquoise Ring", "Brass Bangle Gold Plated");
+  const set = (over: Partial<NonNullable<Context["firstVisit"]>> = {}) => ({ heading: "Our favourites", productIds: picks, fill: true, ...over });
+
+  it("puts its picks first, in its order, under its heading, and fills the rest as before", () => {
+    const result = run([], { firstVisit: set() });
+    const home = list(result, "for_you");
+    expect(result.sections[0]).toMatchObject({ key: "for_you", title: "Our favourites" });
+    expect(home.slice(0, 3).map((i) => i.id)).toEqual(picks);
+    expect(home.slice(0, 3).every((i) => i.source === "curated" && i.reason === "Picked by the team")).toBe(true);
+    expect(home).toHaveLength(12);
+    expect(home.slice(3).every((i) => i.source === "popular" || i.source === "new")).toBe(true);
+    expect(new Set(home.map((i) => i.id)).size).toBe(12); // a pick is not repeated among the automatic places
+    expect(new Set(home.map((i) => i.vendor)).size).toBeGreaterThanOrEqual(8); // still many sellers
+    // The lists below never repeat a pick either.
+    for (const section of result.sections.slice(1)) expect(section.items.filter((i) => picks.includes(i.id))).toEqual([]);
+  });
+
+  it("shows the team's choice as it is, and counts it when filling the rest", () => {
+    // Five products of the largest seller: more than the rules would ever choose.
+    const artPalace = INDEX.available.filter((p) => p.vendor === "Art Palace").slice(0, 5).map((p) => p.id);
+    const home = list(run([], { firstVisit: set({ productIds: artPalace }) }), "for_you");
+    expect(home.slice(0, 5).map((i) => i.id)).toEqual(artPalace);
+    expect(home).toHaveLength(12);
+    expect(count(home.slice(5), (i) => i.vendor === "Art Palace")).toBe(0); // that seller has had its places
+    expect(sellerSpread(home.slice(5)).most).toBeLessThanOrEqual(sellerLimit());
+  });
+
+  it("shows only the picks when filling is switched off", () => {
+    const result = run([], { firstVisit: set({ fill: false }) });
+    expect(list(result, "for_you").map((i) => i.id)).toEqual(picks);
+    expect(result.sections[0].toppedUp).toBeUndefined();
+  });
+
+  it("never shows more than the row holds", () => {
+    const many = INDEX.available.slice(0, 20).map((p) => p.id);
+    expect(list(run([], { firstVisit: set({ productIds: many }) }), "for_you").map((i) => i.id)).toEqual(many.slice(0, 12));
+    expect(list(run([], { firstVisit: set({ productIds: many }), limit: 6 }), "for_you").map((i) => i.id)).toEqual(many.slice(0, 6));
+  });
+
+  it("skips a pick that is sold out, unknown, in the cart or already on the page", () => {
+    const [candle, ring, bangle] = picks;
+    const soldOut = buildIndex(ROWS.map((row) => (row.id === ring ? { ...row, available: false } : row)), POPULARITY, NOW);
+    const first = (ctx: Partial<Context>, index = INDEX) =>
+      recommend(index, buildProfile([], index, { now: NOW }), { placement: "home", now: NOW, seed: "visitor-1", firstVisit: set({ productIds: [candle, "999999", ring, bangle] }), ...ctx })
+        .sections[0].items.filter((i) => i.source === "curated")
+        .map((i) => i.id);
+    expect(first({})).toEqual([candle, ring, bangle]); // the unknown product is passed over
+    expect(first({}, soldOut)).toEqual([candle, bangle]);
+    expect(first({ cartIds: [candle] })).toEqual([ring, bangle]);
+    expect(first({ exclude: [bangle] })).toEqual([candle, ring]);
+    expect(first({ ignored: [ring] })).toEqual([candle, bangle]); // shown three times without a click
+    // Nothing left of the picks: the automatic list, still under the team's heading.
+    const none = run([], { firstVisit: set(), exclude: picks });
+    expect(none.sections[0].title).toBe("Our favourites");
+    expect(list(none, "for_you")).toHaveLength(12);
+    expect(count(list(none, "for_you"), (i) => i.source === "curated")).toBe(0);
+  });
+
+  it("can change the heading alone, and an empty heading means the usual one", () => {
+    const onlyHeading = run([], { firstVisit: set({ productIds: [] }) });
+    expect(onlyHeading.sections[0].title).toBe("Our favourites");
+    expect(titles(list(onlyHeading, "for_you"))).toEqual(titles(list(run([]), "for_you"))); // the list itself is unchanged
+    expect(run([], { firstVisit: set({ heading: "  " }) }).sections[0].title).toBe("Popular and new");
+    expect(run([], { firstVisit: set({ heading: null }) }).sections[0].title).toBe("Popular and new");
+    expect(run([], { firstVisit: null }).sections[0].title).toBe("Popular and new");
+  });
+
+  it("leaves a visitor we already know alone", () => {
+    const events = silverEarringsVisit(NOW - 2 * 60 * MINUTE);
+    const known = run(events, { firstVisit: set() });
+    expect(known.sections[0].title).toBe("Recommended for you");
+    expect(known.sections.flatMap((s) => s.items).some((i) => i.source === "curated")).toBe(false);
+    expect(known.sections).toEqual(run(events).sections);
+    // One product viewed is not yet enough to know them: they still get the team's row.
+    const oneView = run([view("Turquoise Ring", NOW - 5 * MINUTE)], { firstVisit: set() });
+    expect(oneView.sections[0].title).toBe("Our favourites");
+    expect(list(oneView, "for_you").slice(0, 2).map((i) => i.id)).toEqual([picks[0], picks[1]]);
+  });
+
+  it("applies wherever the main row is shown, and only to it", () => {
+    const cart = run([], { placement: "cart", cartIds: [], firstVisit: set() });
+    expect(list(cart, "for_you").slice(0, 3).map((i) => i.id)).toEqual(picks);
+    const popular = run([], { sections: ["popular", "new"], firstVisit: set() });
+    expect(popular.sections.map((s) => s.title)).not.toContain("Our favourites");
+    expect(popular.sections.flatMap((s) => s.items).some((i) => i.source === "curated")).toBe(false);
   });
 });
 

@@ -11,6 +11,7 @@
 import { createHash } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { forgetCatalogue } from "./reco/catalogue.server";
+import { forgetFirstVisit } from "./reco/first-visit.server";
 
 export const EVENT_RETENTION_DAYS = 90;
 export const VISITOR_RETENTION_DAYS = 365;
@@ -53,6 +54,8 @@ export async function deleteShop(db: PrismaClient, shop: string, reason: string)
   // The catalogue copy holds no personal data, but it belongs to the shop: remove it too.
   await db.product.deleteMany({ where: { shop } });
   await db.catalogueSync.deleteMany({ where: { shop } });
+  await db.firstVisitList.deleteMany({ where: { shop } });
+  forgetFirstVisit(shop);
   await db.webhookEvent.deleteMany({ where: { shop } });
   await db.deletionLog.create({ data: { shop, subjectType: "shop", subjectHash: hash(shop), reason, visitors, events } });
   return { visitors, events };

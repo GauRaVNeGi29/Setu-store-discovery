@@ -11,6 +11,7 @@ const SOURCE: Record<string, string> = {
   complement: "Goes with",
   seller: "Seller they like",
   search: "Their search",
+  curated: "Hand-picked",
 };
 /** Lists that are about one or a few sellers by design: the seller limits do not apply to them. */
 const SELLER_LISTS = new Set(["sellers", "more_from_seller"]);
@@ -53,7 +54,9 @@ export function RecoSections({ sections, shop }: { sections: PreviewSection[]; s
           </table>
           <s-paragraph>
             Sellers: {section.spread.sellers.map(([vendor, count]) => `${vendor} ${count}`).join(", ")}.{" "}
-            {section.toppedUp
+            {section.items.some((item) => item.source === "curated")
+              ? "Hand-picked products are shown as chosen; the seller limits apply to the places filled in automatically."
+              : section.toppedUp
               ? "Too few sellers have anything for this list, so the limits were loosened just enough to show four products."
               : SELLER_LISTS.has(section.key)
               ? "This list is about these sellers, so the seller limits do not apply."

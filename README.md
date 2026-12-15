@@ -29,8 +29,23 @@ Full research and design: https://claude.ai/artifact/4qqbiXJMa5dpaAvVegbeKN
 | Recommendation log | `app/lib/reco/log.server.ts` | Records every answer and what the storefront reports as seen and clicked. Needed to measure results later |
 | Visitors pages | `app/routes/app.visitors.*` | Inside Shopify admin: recent visitors, each one's interests, and what the system would recommend to them, with the reason for every product |
 | Recommendation rows | `extensions/discovery-theme/blocks/recommendations.liquid`, `assets/recs.js`, `assets/recs.css`, `snippets/setu-rec-card.liquid`, `app/lib/reco/cards.server.ts` | App block "Recommendations" for the theme editor. Draws a row of product cards, filled by the API. Prices, images and availability are filled in by Shopify when the page is shown |
+| First-time visitors page | `app/routes/app.first-visit.tsx`, `app/lib/reco/first-visit.server.ts` | Inside Shopify admin: the heading of the main row for visitors we know nothing about, and up to 24 products picked by hand to come first in it |
 
 Not built yet: production rollout (phase 5, separately approved).
+
+### First-time visitors
+
+A visitor with fewer than three interactions gets the row "Popular and new". On the **First-time visitors**
+page the team can give that row its own heading and pick products to come first, in a chosen order.
+
+- Picks are shown as chosen: the seller limits do not judge them, but they count when the rest of the row is
+  filled automatically (which can be switched off).
+- A pick that is sold out or unpublished is skipped until it is back. One that is in the visitor's cart, already
+  on the page, or was shown to them three times without a click is left out for that visitor.
+- Visitors we know (three or more interactions) are unaffected: their row is "Recommended for you".
+- A heading typed into the block in the theme editor wins over the one set here.
+- Saved changes are live with the next page view on the same server; another server instance picks them up
+  within five minutes.
 
 ### The recommendation rows
 

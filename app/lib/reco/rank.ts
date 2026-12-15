@@ -21,6 +21,7 @@ import {
   CAROUSEL_SIZE,
   DAY_MS,
   EXPLORATION_SHARE,
+  FIRST_VISIT_HEADING,
   MAX_CAROUSEL_SIZE,
   MIN_LIST_SIZE,
   MIN_POSITIVE_INTERACTIONS,
@@ -40,7 +41,17 @@ export const SECTION_KEYS = ["for_you", "similar", "complementary", "more_from_s
 export type SectionKey = (typeof SECTION_KEYS)[number];
 
 /** Why a product is in a list. Logged with every answer. */
-export type Source = "personal" | "explore" | "popular" | "new" | "similar" | "complement" | "seller" | "search";
+export type Source = "personal" | "explore" | "popular" | "new" | "similar" | "complement" | "seller" | "search" | "curated";
+
+/** What the team set by hand for visitors we know too little about (the First-time visitors page). */
+export type FirstVisit = {
+  /** Heading of their main row. Empty: "Popular and new". */
+  heading: string | null;
+  /** Products shown first, in this order. */
+  productIds: string[];
+  /** Fill the places after them automatically. */
+  fill: boolean;
+};
 
 export type Reco = {
   id: string;
@@ -83,6 +94,7 @@ export type Context = {
   limit?: number;
   /** Visitor id. Lists rotate from day to day and differ between visitors, so every seller gets seen. */
   seed?: string | null;
+  firstVisit?: FirstVisit | null;
 };
 
 export type Result = { sections: Section[]; share: number; n: number };
@@ -211,19 +223,33 @@ class Picker {
     return this.rules.attributes === "type" ? values.filter((value) => value.startsWith("type:")) : values;
   }
 
+  private add(c: Cand): void {
+    this.items.push(c);
+    this.used.add(c.p.id);
+    this.sellers.set(c.p.vendor, (this.sellers.get(c.p.vendor) ?? 0) + 1);
+    for (const value of this.capped(c.p)) this.values.set(value, (this.values.get(value) ?? 0) + 1);
+  }
+
   /** Takes the first candidate of `stream` that fits. False when none does. */
   take(stream: Cand[], level = 0): boolean {
     if (this.full) return false;
     for (const c of stream) {
       if (!this.fits(c, level)) continue;
-      this.items.push(c);
-      this.used.add(c.p.id);
-      this.sellers.set(c.p.vendor, (this.sellers.get(c.p.vendor) ?? 0) + 1);
-      for (const value of this.capped(c.p)) this.values.set(value, (this.values.get(value) ?? 0) + 1);
+      this.add(c);
       if (level > 0) this.toppedUp = true;
       return true;
     }
     return false;
+  }
+
+  /**
+   * Puts a product the team picked by hand in the next place. The rules do
+   * not judge the team's choice, but it counts towards them for what follows.
+   */
+  place(c: Cand): boolean {
+    if (this.full || this.used.has(c.p.id)) return false;
+    this.add(c);
+    return true;
   }
 
   finish(...streams: Cand[][]): Cand[] {
@@ -415,15 +441,34 @@ function forYou(S: State): Section {
   const personalPlaces = personal.length ? Math.round(S.profile.share * k) : 0;
   const discoveryPlaces = Math.max(Math.ceil(EXPLORATION_SHARE * k), k - personalPlaces);
 
-  const picker = new Picker(k, { seller: true, attributes: "all" }, blocked(S));
-  for (let i = 0; i < k; i++) {
-    const forDiscovery = Math.floor(((i + 1) * discoveryPlaces) / k) > Math.floor((i * discoveryPlaces) / k);
-    if (!picker.take(forDiscovery ? discovery : personal)) picker.take(forDiscovery ? personal : discovery);
-  }
-  const items = picker.finish(personal, discovery);
+  const mix = (picker: Picker): Picker => {
+    for (let i = 0; i < k; i++) {
+      const forDiscovery = Math.floor(((i + 1) * discoveryPlaces) / k) > Math.floor((i * discoveryPlaces) / k);
+      if (!picker.take(forDiscovery ? discovery : personal)) picker.take(forDiscovery ? personal : discovery);
+    }
+    picker.finish(personal, discovery);
+    return picker;
+  };
+  const rules = { seller: true, attributes: "all" } as const;
+  const picker = mix(new Picker(k, rules, blocked(S)));
 
-  const personalised = S.profile.positives >= MIN_POSITIVE_INTERACTIONS && items.some((c) => c.source === "personal");
-  return section("for_you", personalised ? "Recommended for you" : "Popular and new", picker);
+  const personalised = S.profile.positives >= MIN_POSITIVE_INTERACTIONS && picker.items.some((c) => c.source === "personal");
+  if (personalised) return section("for_you", "Recommended for you", picker);
+
+  // Too little is known about this visitor: the team's own heading and picks, if it set any.
+  const set = S.ctx.firstVisit;
+  const title = set?.heading?.trim() || FIRST_VISIT_HEADING;
+  const picks = (set?.productIds ?? []).flatMap((id) => {
+    const p = S.index.byId.get(id);
+    // Sold out or unpublished since it was picked: skipped until it is back.
+    return p?.available ? [{ p, score: 1, source: "curated" as const, reason: "Picked by the team" }] : [];
+  });
+  if (!set || picks.length === 0) return section("for_you", title, picker);
+
+  const curated = new Picker(k, rules, blocked(S));
+  for (const pick of picks) curated.place(pick);
+  if (curated.items.length === 0) return section("for_you", title, picker); // every pick is in the cart or already on the page
+  return section("for_you", title, set.fill ? mix(curated) : curated);
 }
 
 /** Products like the one being viewed, or like the last five viewed. */
