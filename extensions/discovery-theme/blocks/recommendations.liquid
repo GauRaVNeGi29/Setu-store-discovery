@@ -7,6 +7,9 @@
   visitor and swaps them in. If the app does not answer in time the fallback
   stays; without a fallback the row disappears. The page never waits for it.
 
+  Layout: one line that scrolls sideways, or several lines of four products
+  (two on a phone, so twice as many lines there).
+
   Add it in the theme editor: Add block → Apps → Recommendations.
 {% endcomment %}
 
@@ -52,17 +55,27 @@
         assign title = 'Popular right now'
       when 'search'
         assign title = 'Related to your searches'
+      when 'again'
+        assign title = 'Pick up where you left off'
     endcase
   endif
 
   assign fallback = block.settings.fallback_collection
+
+  assign limit = block.settings.limit
+  assign grid = false
+  if block.settings.layout == 'grid'
+    assign grid = true
+    assign limit = block.settings.lines | times: 4
+  endif
 -%}
 
 <div
-  class="setu-rec{% unless block.settings.show_vendor %} setu-rec--no-vendor{% endunless %}"
+  class="setu-rec{% if grid %} setu-rec--grid{% endif %}{% unless block.settings.show_vendor %} setu-rec--no-vendor{% endunless %}"
+  {% if grid %}style="--setu-rec-lines: {{ block.settings.lines }};"{% endif %}
   data-setu-rec="{{ placement }}"
   data-list="{{ list }}"
-  data-limit="{{ block.settings.limit }}"
+  data-limit="{{ limit }}"
   data-proxy="/apps/setu-discovery"
   data-loading
   {% if block.settings.heading != blank %}data-own-heading{% endif %}
@@ -77,7 +90,7 @@
   <div class="setu-rec__viewport">
     <div class="setu-rec__track" data-track>
       {%- if fallback != blank -%}
-        {%- for product in fallback.products limit: block.settings.limit -%}
+        {%- for product in fallback.products limit: limit -%}
           {%- if product.available -%}
             {%- render 'setu-rec-card', product: product -%}
           {%- endif -%}
@@ -117,7 +130,8 @@
         { "value": "sellers", "label": "More from sellers you like" },
         { "value": "new", "label": "New arrivals" },
         { "value": "popular", "label": "Popular" },
-        { "value": "search", "label": "Related to your searches" }
+        { "value": "search", "label": "Related to your searches" },
+        { "value": "again", "label": "Ordered or added to the cart before" }
       ],
       "info": "Automatic: home page shows Recommended for you, product pages Similar products, collections Popular, the cart Goes well with this."
     },
@@ -128,13 +142,33 @@
       "info": "Leave empty to use the name of the list."
     },
     {
+      "type": "select",
+      "id": "layout",
+      "label": "Layout",
+      "default": "carousel",
+      "options": [
+        { "value": "carousel", "label": "One line that scrolls sideways" },
+        { "value": "grid", "label": "Several lines" }
+      ]
+    },
+    {
       "type": "range",
       "id": "limit",
-      "label": "Products",
+      "label": "Products (one line)",
       "min": 4,
       "max": 12,
       "step": 1,
       "default": 12
+    },
+    {
+      "type": "range",
+      "id": "lines",
+      "label": "Lines (several lines)",
+      "min": 2,
+      "max": 4,
+      "step": 1,
+      "default": 3,
+      "info": "Four products in a line on a computer or tablet. A phone shows two in a line, so twice as many lines."
     },
     {
       "type": "collection",

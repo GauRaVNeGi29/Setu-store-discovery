@@ -57,7 +57,7 @@ export const render = (template: string, scope: Record<string, unknown> = {}): s
 /** The app block as the storefront would get it. */
 export function renderBlock(settings: Record<string, unknown> = {}, scope: Record<string, unknown> = {}): string {
   return render(read("blocks/recommendations.liquid"), {
-    block: { id: "abc", shopify_attributes: 'data-shopify-editor-block="abc"', settings: { list: "auto", heading: "", limit: 12, fallback_collection: null, show_vendor: true, ...settings } },
+    block: { id: "abc", shopify_attributes: 'data-shopify-editor-block="abc"', settings: { list: "auto", heading: "", layout: "carousel", limit: 12, lines: 3, fallback_collection: null, show_vendor: true, ...settings } },
     request: { page_type: "index", design_mode: false },
     cart: { items: [] },
     ...scope,

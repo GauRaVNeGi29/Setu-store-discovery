@@ -13,11 +13,12 @@ import { parseBatch } from "../app/lib/ingest/schema";
 import { storeBatch } from "../app/lib/ingest/store.server";
 import { deleteCustomer, deleteShop, deleteVisitor, purgeExpired } from "../app/lib/privacy.server";
 import { forgetCatalogue, getCatalogue, loadCatalogue, markCatalogueStale } from "../app/lib/reco/catalogue.server";
-import { forgetFirstVisit, getFirstVisit, saveFirstVisit } from "../app/lib/reco/first-visit.server";
+import { forgetFirstVisit, getFirstVisit, saveFirstVisit, saveLoggedInHeading } from "../app/lib/reco/first-visit.server";
 import { loadIgnored } from "../app/lib/reco/log.server";
-import { firstVisitPage, newVisitorPreview, recentVisitors, visitorPreview } from "../app/lib/reco/preview.server";
+import { firstVisitPage, loggedInPage, newVisitorPreview, recentVisitors, visitorPreview } from "../app/lib/reco/preview.server";
 import { loadEvents, recommendFor } from "../app/lib/reco/recommend.server";
 import FirstVisitPage, { merge } from "../app/routes/app.first-visit";
+import LoggedInPage from "../app/routes/app.logged-in";
 import VisitorPage from "../app/routes/app.visitors.$id";
 import VisitorsPage from "../app/routes/app.visitors._index";
 import { loader as recs } from "../app/routes/proxy.recs";
@@ -347,7 +348,9 @@ describe("the team's preview", () => {
     expect(preview.interests.find((row) => row.dimension === "type")!.values[0].value).toBe("Earrings");
     expect(preview.interests.find((row) => row.dimension === "keyword")!.values[0].value).toBe("silver earrings");
     expect(preview.facts.cart).toEqual([product("Turquoise Stud Earrings").title]);
-    expect(preview.home.map((s) => s.key)).toEqual(["for_you", "similar", "sellers", "new"]);
+    expect(preview.home.map((s) => s.key)).toEqual(["for_you", "similar", "sellers", "new", "again"]);
+    // The earrings in their cart: the row of what they ordered or put in the cart before.
+    expect(preview.home[4]).toMatchObject({ title: "Pick up where you left off", items: [{ title: product("Turquoise Stud Earrings").title, source: "carted" }] });
     expect(preview.home[0].spread.limit).toBeNull(); // no limit per seller
     expect(preview.home[0].spread.most).toBeGreaterThan(3); // the best matches, whoever sells them
     expect(preview.product!.title).toBe(product("925 Sterling Silver Minimalist Stud Earrings").title); // the product viewed last
@@ -438,9 +441,9 @@ describe("what the team sets for first-time visitors", () => {
       fill: false,
     });
     expect(result).toEqual({ ok: true, saved: { heading: "Our favourites this week", productIds: [ring, candle, bangle], fill: false } });
-    expect(await getFirstVisit(db, SHOP)).toEqual({ heading: "Our favourites this week", productIds: [ring, candle, bangle], fill: false });
+    expect(await getFirstVisit(db, SHOP)).toEqual({ heading: "Our favourites this week", productIds: [ring, candle, bangle], fill: false, loggedInHeading: null });
     forgetFirstVisit(); // read from the table, not from memory
-    expect(await getFirstVisit(db, SHOP)).toEqual({ heading: "Our favourites this week", productIds: [ring, candle, bangle], fill: false });
+    expect(await getFirstVisit(db, SHOP)).toEqual({ heading: "Our favourites this week", productIds: [ring, candle, bangle], fill: false, loggedInHeading: null });
 
     // Saving again replaces everything; an empty heading and no products is the automatic row.
     expect(await saveFirstVisit(db, SHOP, { heading: "", productIds: [] })).toEqual({ ok: true, saved: { heading: null, productIds: [], fill: true } });
@@ -462,7 +465,7 @@ describe("what the team sets for first-time visitors", () => {
       expect(result.ok, JSON.stringify(input)).toBe(false);
       expect(result.ok === false && result.error).toContain(message);
     }
-    expect(await getFirstVisit(db, SHOP)).toEqual({ heading: "Our favourites", productIds: [candle], fill: true });
+    expect(await getFirstVisit(db, SHOP)).toEqual({ heading: "Our favourites", productIds: [candle], fill: true, loggedInHeading: null });
   });
 
   it("gives the page the picks with a note on any that cannot be shown, and the row as visitors get it", async () => {
@@ -532,6 +535,70 @@ describe("what the team sets for first-time visitors", () => {
     ]);
     expect(merge(current, [])).toEqual([]);
     expect(merge([], [picked("5", "Five")])).toEqual([{ id: "5", title: "Five", vendor: "V", state: "new" }]);
+  });
+});
+
+describe("the team's heading for logged-in customers", () => {
+  function render(Page: ComponentType, data: unknown): string {
+    const Stub = createRoutesStub([{ id: "page", path: "/", Component: Page, loader: () => data, action: () => null }]);
+    return renderToString(createElement(Stub, { initialEntries: ["/"], hydrationData: { loaderData: { page: data } } }))
+      .replace(/<!--.*?-->/g, "")
+      .replace(/&amp;/g, "&")
+      .replace(/&quot;/g, '"')
+      .replace(/&#x27;/g, "'");
+  }
+
+  it("is stored on its own: saving it leaves the first-time settings alone, and the other way round", async () => {
+    await saveFirstVisit(db, SHOP, { heading: "Our favourites", productIds: [product_("Bubble Candle")], fill: false });
+    expect(await saveLoggedInHeading(db, SHOP, { heading: "  Picked for   you, {name} " })).toEqual({ ok: true, saved: "Picked for you, {name}" });
+    const both = { heading: "Our favourites", productIds: [product_("Bubble Candle")], fill: false, loggedInHeading: "Picked for you, {name}" };
+    expect(await getFirstVisit(db, SHOP)).toEqual(both);
+    await saveFirstVisit(db, SHOP, { heading: "This week", productIds: [], fill: true });
+    expect(await getFirstVisit(db, SHOP)).toEqual({ heading: "This week", productIds: [], fill: true, loggedInHeading: "Picked for you, {name}" });
+    forgetFirstVisit(); // as stored, not as remembered
+    expect((await getFirstVisit(db, SHOP))!.loggedInHeading).toBe("Picked for you, {name}");
+
+    // Emptied again: back to the usual headings.
+    expect(await saveLoggedInHeading(db, SHOP, { heading: "" })).toEqual({ ok: true, saved: null });
+    expect((await getFirstVisit(db, SHOP))!.loggedInHeading).toBeNull();
+
+    // With nothing saved before, it creates the settings with the automatic first-time row.
+    await db.firstVisitList.deleteMany();
+    forgetFirstVisit();
+    await saveLoggedInHeading(db, SHOP, { heading: "Welcome back" });
+    expect(await getFirstVisit(db, SHOP)).toEqual({ heading: null, productIds: [], fill: true, loggedInHeading: "Welcome back" });
+  });
+
+  it("refuses a heading it cannot use", async () => {
+    for (const [input, message] of [
+      [null, "Nothing to save."],
+      [{ heading: "x".repeat(61) }, "at most 60 characters"],
+      [{ heading: "Hello {first_name}" }, "write {name} exactly like that"],
+      [{ heading: "Hello {{ customer.email }}" }, "write {name} exactly like that"],
+      [{ heading: "{name}" }, "needs some words besides the name"],
+    ] as [unknown, string][]) {
+      const result = await saveLoggedInHeading(db, SHOP, input);
+      expect(result.ok, JSON.stringify(input)).toBe(false);
+      expect(result.ok === false && result.error).toContain(message);
+    }
+    expect(await db.firstVisitList.count()).toBe(0);
+  });
+
+  it("has a page that shows how the saved heading reads with and without a name", async () => {
+    expect(await loggedInPage(db, SHOP)).toEqual({ heading: "", maxHeading: 60, nameMark: "{name}", example: null });
+    const empty = render(LoggedInPage, await loggedInPage(db, SHOP));
+    expect(empty).toContain("Logged-in customers");
+    expect(empty).toContain("Nothing saved: logged-in customers get the same headings as everyone else.");
+    expect(empty).toContain(`placeholder="Picked for you, {name}"`);
+
+    await saveLoggedInHeading(db, SHOP, { heading: "Picked for you, {name}" });
+    const page = await loggedInPage(db, SHOP);
+    expect(page).toEqual({ heading: "Picked for you, {name}", maxHeading: 60, nameMark: "{name}", example: { named: "Picked for you, Priya", unnamed: "Picked for you" } });
+    const html = render(LoggedInPage, page);
+    for (const expected of [`value="Picked for you, {name}"`, `a customer called Priya reads "Picked for you, Priya"`, `reads "Picked for you".`, "Ordered or added to the cart before", "this app never receives it"]) {
+      expect(html, expected).toContain(expected);
+    }
+    expect(html).not.toContain("undefined");
   });
 });
 
@@ -678,6 +745,58 @@ describe("GET /apps/setu-discovery/recs", () => {
     // A change is live with the next request: no waiting for the five minutes in memory.
     await saveFirstVisit(db, SHOP, { heading: "", productIds: [] });
     expect(await (await call(proxied({ render: "cards", placement: "home", list: "for_you" }))).text()).toContain(`data-title="Popular and new"`);
+  });
+
+  it("gives a logged-in customer the team's heading, with their name left for Shopify to fill in", async () => {
+    await saveLoggedInHeading(db, SHOP, { heading: "Picked for you, {name}" });
+
+    // Logged in (Shopify adds the customer id to the request), tracking not accepted: the heading still applies.
+    const loggedIn = await (await call(proxied({ render: "cards", placement: "home", list: "for_you", logged_in_customer_id: "777" }))).text();
+    expect(loggedIn).toContain(`data-title="{%- if customer.first_name != blank -%}Picked for you, {{ customer.first_name | escape }}{%- else -%}Picked for you{%- endif -%}"`);
+    // Not logged in: the usual heading.
+    const guest = await (await call(proxied({ render: "cards", placement: "home", list: "for_you" }))).text();
+    expect(guest).toContain(`data-title="Popular and new"`);
+    expect(guest).not.toContain("customer.first_name");
+    // An empty customer id is not a login.
+    expect(await (await call(proxied({ render: "cards", placement: "home", list: "for_you", logged_in_customer_id: "" }))).text()).toContain(`data-title="Popular and new"`);
+
+    // A logged-in customer we know: their own products, the team's heading. Other rows keep their headings.
+    await silverEarringsVisit();
+    const known = await (await call(proxied({ placement: "home", vid: PHONE, sid: uuid(9), logged_in_customer_id: "777" }))).json();
+    expect(known.sections.map((section: { title: string }) => section.title)).toEqual(["Picked for you", "Based on your recent browsing", "More from sellers you like", "New, and matching your interests"]);
+    expect(known.personal_share).toBeGreaterThan(0.5);
+  });
+
+  it("answers the row of what a visitor ordered or put in the cart before", async () => {
+    await silverEarringsVisit(); // ends with a pair of earrings in the cart
+    await send(at(-30 * MINUTE), { name: "checkout_completed", data: { lines: [{ productId: gid("Bubble Candle"), quantity: 2 }] } });
+
+    const body = await (await call(proxied({ render: "cards", placement: "home", list: "again", vid: PHONE, sid: uuid(9) }))).text();
+    expect(body).toContain(`data-section="again" data-title="Your orders and cart picks"`);
+    expect([...body.matchAll(/all_products\['(p-\d+)'\]/g)].map((m) => m[1])).toEqual([product("Bubble Candle").handle, product("Turquoise Stud Earrings").handle]);
+
+    const requestId = /data-request-id="([0-9a-f-]{36})"/.exec(body)![1];
+    await expect.poll(() => db.recItem.count({ where: { requestId } })).toBe(2);
+    expect((await db.recItem.findMany({ where: { requestId }, orderBy: { position: "asc" } })).map((item) => item.source)).toEqual(["ordered", "carted"]);
+
+    // On the cart page, what is in the cart right there is left out.
+    const onCart = await (await call(proxied({ render: "cards", placement: "cart", list: "again", vid: PHONE, sid: uuid(9), cart: product_("Turquoise Stud Earrings") }))).text();
+    expect([...onCart.matchAll(/all_products\['(p-\d+)'\]/g)].map((m) => m[1])).toEqual([product("Bubble Candle").handle]);
+
+    // Someone we cannot recognise (no visitor id: tracking not accepted) has no such row: it hides.
+    const stranger = await (await call(proxied({ render: "cards", placement: "home", list: "again" }))).text();
+    expect(stranger).toContain("data-setu-rec-result data-empty");
+    // The main row still leaves both products out.
+    const main = await (await call(proxied({ render: "cards", placement: "home", list: "for_you", vid: PHONE, sid: uuid(9), limit: "20" }))).text();
+    expect(main).not.toContain(`'${product("Bubble Candle").handle}'`);
+    expect(main).not.toContain(`'${product("Turquoise Stud Earrings").handle}'`);
+  });
+
+  it("answers a row of several lines: sixteen products", async () => {
+    const body = await (await call(proxied({ render: "cards", placement: "home", list: "for_you", limit: "16" }))).text();
+    const handles = [...body.matchAll(/all_products\['(p-\d+)'\]/g)].map((m) => m[1]);
+    expect(handles).toHaveLength(16);
+    expect(new Set(handles).size).toBe(16);
   });
 });
 

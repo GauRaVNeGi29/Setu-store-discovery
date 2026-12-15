@@ -58,6 +58,12 @@ export type Profile = {
   purchased: string[];
   /** Taken out of the cart in the last 7 days and not put back. */
   removed: string[];
+  /**
+   * Products they ordered, or added to the cart and did not take out again,
+   * most recent first. Unlike `cart`, this does not forget a product when the
+   * cart is emptied or expires: it is what they wanted, not what the cart holds.
+   */
+  history: { id: string; at: number; how: "ordered" | "carted" }[];
   /** Search queries, most recent first. */
   searches: string[];
   lastSeenAt: number | null;
@@ -193,6 +199,8 @@ export function buildProfile(
   const removedAt = new Map<string, number>();
   let cart = new Set<string>();
   const purchased = new Set<string>();
+  const cartedAt = new Map<string, number>();
+  const orderedAt = new Map<string, number>();
   const searches: string[] = [];
   const once = new Set<string>(); // things that count once per visit
   const dropped = supersededSearches(events);
@@ -257,12 +265,14 @@ export function buildProfile(
       case "product_added_to_cart":
         if (!e.productId) break;
         cart.add(e.productId);
+        cartedAt.set(e.productId, e.at);
         removedAt.delete(e.productId);
         if (addProduct(e.productId, W.cart)) learn(W.cart);
         break;
       case "product_removed_from_cart":
         if (!e.productId) break;
         cart.delete(e.productId);
+        cartedAt.delete(e.productId); // taken out on purpose: no longer something they wanted
         removedAt.set(e.productId, e.at);
         addProduct(e.productId, W.remove, REMOVE_ATTRIBUTE_FACTOR);
         break;
@@ -280,6 +290,7 @@ export function buildProfile(
         for (const id of lineProducts(e.payload)) {
           any = addProduct(id, W.order) || any;
           purchased.add(id);
+          orderedAt.set(id, e.at);
           cart.delete(id);
         }
         if (any) learn(W.order);
@@ -355,6 +366,10 @@ export function buildProfile(
     cart: [...cart],
     purchased: [...purchased],
     removed: [...removedAt].filter(([, at]) => now - at <= REMOVED_COOLDOWN_DAYS * DAY_MS).map(([id]) => id),
+    history: [
+      ...[...orderedAt].map(([id, at]) => ({ id, at, how: "ordered" as const })),
+      ...[...cartedAt].filter(([id]) => !orderedAt.has(id)).map(([id, at]) => ({ id, at, how: "carted" as const })),
+    ].sort((a, b) => b.at - a.at || a.id.localeCompare(b.id)),
     searches,
     lastSeenAt,
     events: events.length,

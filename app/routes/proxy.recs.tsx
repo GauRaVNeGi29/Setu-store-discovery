@@ -68,6 +68,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       sessionId: visitorId ? uuid(params.get("sid")) : null,
       // With consent in this browser, a logged-in customer's other browsers count too.
       customerId: visitorId ? toId(params.get("logged_in_customer_id") ?? undefined) : null,
+      // Being logged in decides the heading only; that needs no tracking consent.
+      loggedIn: Boolean(toId(params.get("logged_in_customer_id") ?? undefined)),
       productId: id(params.get("product")),
       collectionTitle: params.get("collection_title")?.slice(0, 200) || null,
       // An empty "cart=" means an empty cart; no "cart" at all means the theme did not say.

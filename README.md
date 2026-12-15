@@ -30,8 +30,21 @@ Full research and design: https://claude.ai/artifact/4qqbiXJMa5dpaAvVegbeKN
 | Visitors pages | `app/routes/app.visitors.*` | Inside Shopify admin: recent visitors, each one's interests, and what the system would recommend to them, with the reason for every product |
 | Recommendation rows | `extensions/discovery-theme/blocks/recommendations.liquid`, `assets/recs.js`, `assets/recs.css`, `snippets/setu-rec-card.liquid`, `app/lib/reco/cards.server.ts` | App block "Recommendations" for the theme editor. Draws a row of product cards, filled by the API. Prices, images and availability are filled in by Shopify when the page is shown |
 | First-time visitors page | `app/routes/app.first-visit.tsx`, `app/lib/reco/first-visit.server.ts` | Inside Shopify admin: the heading of the main row for visitors we know nothing about, and up to 24 products picked by hand to come first in it |
+| Logged-in customers page | `app/routes/app.logged-in.tsx` | Inside Shopify admin: the heading of the main row for logged-in customers, with `{name}` for their first name |
 
 Not built yet: production rollout (phase 5, separately approved).
+
+### Returning visitors and logged-in customers
+
+- **Ordered or added to the cart before** is a list of its own (`again`): what the visitor ordered, or put in the
+  cart and did not take out again, latest first. Add a second Recommendations block and choose it under
+  *What to show*. It hides itself for anyone with no such products. On the cart page, what is in the cart is
+  left out. Every other row keeps leaving these products out.
+- It only knows what happened since tracking started and within the 60 days a profile looks back; orders
+  placed before that are not read (that would need Shopify's permission for order data).
+- **Heading for logged-in customers**: set on the *Logged-in customers* page. `{name}` is replaced by the
+  customer's first name by Shopify when the page is shown; this app never receives the name. A customer
+  without a first name gets the heading without it.
 
 ### First-time visitors
 
@@ -54,6 +67,8 @@ The "Setu Store Discovery" app embed must be on as well (it reports clicks).
 
 - **What to show** is automatic by default: Recommended for you on the home page, Similar products on
   product pages, Popular on collections, Goes well with this in the cart. Any list can be chosen instead.
+- **Layout**: one line that scrolls sideways (up to 12 products), or several lines (2 to 4 lines of four
+  products; a phone shows two in a line, so twice as many lines).
 - **Fallback collection** (optional): its products are shown at once and stay if the app cannot be
   reached within 4 seconds. Without one the row hides in that case. An answer that comes later is still
   shown. The page never waits for the app.

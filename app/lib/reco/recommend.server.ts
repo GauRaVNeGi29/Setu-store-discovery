@@ -24,6 +24,8 @@ export type RecoInput = {
   sessionId?: string | null;
   /** Shopify customer id when logged in: profiles from all their browsers are read as one. */
   customerId?: bigint | null;
+  /** The buyer is logged in: their main row gets the team's heading for logged-in customers. */
+  loggedIn?: boolean;
   productId?: string | null;
   collectionTitle?: string | null;
   cartIds?: string[] | null;
@@ -112,6 +114,7 @@ export async function recommendFor(db: PrismaClient, input: RecoInput): Promise<
     limit: input.limit,
     seed: visitorId,
     firstVisit,
+    loggedInHeading: input.loggedIn ? firstVisit?.loggedInHeading : null,
   });
 
   let requestId: string | null = null;

@@ -7,7 +7,7 @@ import { getCatalogue } from "./catalogue.server";
 import { FIRST_VISIT_HEADING, MAX_FIRST_VISIT_PICKS, MAX_HEADING_LENGTH, SELLER_SPREAD } from "./config";
 import { getFirstVisit } from "./first-visit.server";
 import { DIMENSIONS, topValues, type Dim } from "./profile";
-import { sellerLimit, sellerSpread, type Section } from "./rank";
+import { DEFAULT_SECTIONS, NAME, sellerLimit, sellerSpread, withoutName, type Section } from "./rank";
 import { recommendFor } from "./recommend.server";
 
 export type PreviewSection = Section & { spread: { sellers: [string, number][]; mostInFirstSlots: number; most: number; limit: number | null } };
@@ -71,6 +71,26 @@ export async function firstVisitPage(db: PrismaClient, shop: string): Promise<Fi
   };
 }
 
+// --- The Logged-in customers page ---------------------------------------------
+
+export type LoggedInPage = {
+  heading: string;
+  maxHeading: number;
+  nameMark: string;
+  /** The saved heading as a customer called Priya, and as one whose name is not known, would read it. */
+  example: { named: string; unnamed: string } | null;
+};
+
+export async function loggedInPage(db: PrismaClient, shop: string): Promise<LoggedInPage> {
+  const heading = (await getFirstVisit(db, shop))?.loggedInHeading ?? "";
+  return {
+    heading,
+    maxHeading: MAX_HEADING_LENGTH,
+    nameMark: NAME,
+    example: heading ? { named: heading.split(NAME).join("Priya"), unnamed: withoutName(heading) } : null,
+  };
+}
+
 export type VisitorList = { id: string; firstSeenAt: string; lastSeenAt: string; events: number; isBot: boolean; loggedIn: boolean }[];
 
 export async function recentVisitors(db: PrismaClient, shop: string, take = 30): Promise<VisitorList> {
@@ -120,7 +140,8 @@ export async function visitorPreview(db: PrismaClient, shop: string, visitorId: 
 
   const [index, home, recent] = await Promise.all([
     getCatalogue(db, shop),
-    recommendFor(db, { shop, placement: "home", visitorId, log: "off" }),
+    // The home page's lists, and the row of what they ordered or put in the cart before.
+    recommendFor(db, { shop, placement: "home", visitorId, sections: [...DEFAULT_SECTIONS.home, "again"], log: "off" }),
     db.event.findMany({ where: { shop, visitorId }, orderBy: { receivedAt: "desc" }, take: 20 }),
   ]);
   const { profile } = home;

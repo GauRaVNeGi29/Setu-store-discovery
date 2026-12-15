@@ -92,6 +92,21 @@ describe("the server's answer for a row", () => {
     expect(result.outerHTML).not.toContain("LEAK");
   });
 
+  it("lets Shopify write a logged-in customer's first name into the heading, and never sees it itself", () => {
+    const named = section([item(1)], { title: "Picked for you", titleWithName: `Picked for you, {name} & "co"` });
+    const liquid = cardsLiquid(named, { requestId: null, profileVersion: "0.0" });
+    expect(liquid).toContain("customer.first_name | escape");
+    const title = (customer?: { first_name: string | null }) =>
+      dom(render(liquid, { all_products: products, customer })).querySelector("[data-setu-rec-result]")!.getAttribute("data-title");
+    expect(title({ first_name: "Priya" })).toBe(`Picked for you, Priya & "co"`);
+    expect(title({ first_name: `<b>"Q"</b>` })).toBe(`Picked for you, <b>"Q"</b> & "co"`); // as text, whatever the name holds
+    expect(title({ first_name: "" })).toBe("Picked for you");
+    expect(title({ first_name: null })).toBe("Picked for you");
+    expect(title(undefined)).toBe("Picked for you"); // not logged in after all
+    // A heading without a place for the name stays plain text.
+    expect(cardsLiquid(section([item(1)], { title: "Welcome back" }), { requestId: null, profileVersion: "0.0" })).not.toContain("customer");
+  });
+
   it("stays within what Liquid can look up in one page, and says plainly when there is nothing", () => {
     const many = cardsLiquid(section(Array.from({ length: 30 }, (_, i) => item(i + 1))), { requestId: null, profileVersion: "0.0" });
     expect(many.match(/all_products\[/g)).toHaveLength(MAX_CARDS);
@@ -143,6 +158,34 @@ describe("app block", () => {
     expect(row(renderBlock()).hasAttribute("data-own-heading")).toBe(false);
   });
 
+  it("can be several lines instead of one: four products a line, as many lines as the team chose", () => {
+    const fallback = { products: Array.from({ length: 20 }, (_, i) => mockProduct(i + 1)) };
+    const grid = row(renderBlock({ layout: "grid", lines: 4, limit: 6, fallback_collection: fallback }));
+    expect(grid.classList.contains("setu-rec--grid")).toBe(true);
+    expect(grid.getAttribute("style")).toContain("--setu-rec-lines: 4");
+    expect(grid.getAttribute("data-limit")).toBe("16"); // 4 lines of 4, not the one-line setting
+    expect(grid.querySelectorAll("[data-track] [data-setu-rec-item]")).toHaveLength(16);
+    expect(row(renderBlock({ layout: "grid", lines: 2 })).getAttribute("data-limit")).toBe("8");
+
+    const line = row(renderBlock({ layout: "carousel", lines: 4, limit: 6 }));
+    expect(line.classList.contains("setu-rec--grid")).toBe(false);
+    expect(line.getAttribute("data-limit")).toBe("6");
+    expect(line.hasAttribute("style")).toBe(false);
+
+    const css = read("assets/recs.css").replace(/\s+/g, " ");
+    expect(css).toMatch(/\.setu-rec--grid \.setu-rec__track \{ display: grid; grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
+    expect(css).toMatch(/@media \(min-width: 750px\) \{ \.setu-rec--grid \.setu-rec__track \{ grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);/);
+    expect(css).toMatch(/\.setu-rec--grid \.setu-rec__arrow \{ display: none; \}/);
+    // The largest grid still fits what Liquid can look up in one answer.
+    const lines = blockSchema().settings.find((s) => s.id === "lines") as unknown as { max: number };
+    expect(lines.max * 4).toBeLessThanOrEqual(MAX_CARDS);
+  });
+
+  it("has a row for what the visitor ordered or put in the cart before", () => {
+    const el = row(renderBlock({ list: "again" }));
+    expect([el.getAttribute("data-list"), el.querySelector("[data-heading]")!.textContent]).toEqual(["again", "Pick up where you left off"]);
+  });
+
   it("shows the fallback collection's products straight away, as the same cards", () => {
     const fallback = { products: [mockProduct(1), mockProduct(2, { available: false }), mockProduct(3), mockProduct(4)] };
     const el = row(renderBlock({ fallback_collection: fallback, limit: 3 }));
@@ -179,7 +222,7 @@ describe("app block", () => {
     const schema = blockSchema();
     expect(schema.name.length).toBeLessThanOrEqual(25);
     expect(schema).toMatchObject({ target: "section", javascript: "recs.js", stylesheet: "recs.css" });
-    expect(schema.settings.map((s) => s.id)).toEqual(["list", "heading", "limit", "fallback_collection", "show_vendor"]);
+    expect(schema.settings.map((s) => s.id)).toEqual(["list", "heading", "layout", "limit", "lines", "fallback_collection", "show_vendor"]);
     // Every list the server knows can be chosen, and nothing else.
     expect(schema.settings[0].options!.map((o) => o.value).sort()).toEqual(["auto", ...SECTION_KEYS].sort());
     for (const asset of ["recs.js", "recs.css", "bridge.js"]) {
