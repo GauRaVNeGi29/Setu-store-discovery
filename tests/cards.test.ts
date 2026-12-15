@@ -160,14 +160,16 @@ describe("app block", () => {
 
   it("can be several lines instead of one: four products a line, as many lines as the team chose", () => {
     const fallback = { products: Array.from({ length: 20 }, (_, i) => mockProduct(i + 1)) };
-    const grid = row(renderBlock({ layout: "grid", lines: 4, limit: 6, fallback_collection: fallback }));
+    // One setting decides it: the number of lines. (It used to take two, and setting only the lines did nothing.)
+    const grid = row(renderBlock({ lines: 4, limit: 6, fallback_collection: fallback }));
     expect(grid.classList.contains("setu-rec--grid")).toBe(true);
     expect(grid.getAttribute("style")).toContain("--setu-rec-lines: 4");
     expect(grid.getAttribute("data-limit")).toBe("16"); // 4 lines of 4, not the one-line setting
     expect(grid.querySelectorAll("[data-track] [data-setu-rec-item]")).toHaveLength(16);
-    expect(row(renderBlock({ layout: "grid", lines: 2 })).getAttribute("data-limit")).toBe("8");
+    expect(row(renderBlock({ lines: 2 })).getAttribute("data-limit")).toBe("8");
+    expect(row(renderBlock({ lines: 3 })).getAttribute("style")).toContain("--setu-rec-lines: 3");
 
-    const line = row(renderBlock({ layout: "carousel", lines: 4, limit: 6 }));
+    const line = row(renderBlock({ lines: 1, limit: 6 }));
     expect(line.classList.contains("setu-rec--grid")).toBe(false);
     expect(line.getAttribute("data-limit")).toBe("6");
     expect(line.hasAttribute("style")).toBe(false);
@@ -177,8 +179,9 @@ describe("app block", () => {
     expect(css).toMatch(/@media \(min-width: 750px\) \{ \.setu-rec--grid \.setu-rec__track \{ grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);/);
     expect(css).toMatch(/\.setu-rec--grid \.setu-rec__arrow \{ display: none; \}/);
     // The largest grid still fits what Liquid can look up in one answer.
-    const lines = blockSchema().settings.find((s) => s.id === "lines") as unknown as { max: number };
+    const lines = blockSchema().settings.find((s) => s.id === "lines") as unknown as { min: number; max: number; default: number };
     expect(lines.max * 4).toBeLessThanOrEqual(MAX_CARDS);
+    expect([lines.min, lines.default]).toEqual([1, 1]); // a block added earlier stays one line until the team changes it
   });
 
   it("has a row for what the visitor ordered or put in the cart before", () => {
@@ -222,7 +225,7 @@ describe("app block", () => {
     const schema = blockSchema();
     expect(schema.name.length).toBeLessThanOrEqual(25);
     expect(schema).toMatchObject({ target: "section", javascript: "recs.js", stylesheet: "recs.css" });
-    expect(schema.settings.map((s) => s.id)).toEqual(["list", "heading", "layout", "limit", "lines", "fallback_collection", "show_vendor"]);
+    expect(schema.settings.map((s) => s.id)).toEqual(["list", "heading", "lines", "limit", "fallback_collection", "show_vendor"]);
     // Every list the server knows can be chosen, and nothing else.
     expect(schema.settings[0].options!.map((o) => o.value).sort()).toEqual(["auto", ...SECTION_KEYS].sort());
     for (const asset of ["recs.js", "recs.css", "bridge.js"]) {

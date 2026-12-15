@@ -7,8 +7,8 @@
   visitor and swaps them in. If the app does not answer in time the fallback
   stays; without a fallback the row disappears. The page never waits for it.
 
-  Layout: one line that scrolls sideways, or several lines of four products
-  (two on a phone, so twice as many lines there).
+  Lines: 1 is one line that scrolls sideways; 2 to 4 is that many lines of
+  four products (two on a phone, so twice as many lines there).
 
   Add it in the theme editor: Add block → Apps → Recommendations.
 {% endcomment %}
@@ -64,7 +64,7 @@
 
   assign limit = block.settings.limit
   assign grid = false
-  if block.settings.layout == 'grid'
+  if block.settings.lines > 1
     assign grid = true
     assign limit = block.settings.lines | times: 4
   endif
@@ -142,33 +142,23 @@
       "info": "Leave empty to use the name of the list."
     },
     {
-      "type": "select",
-      "id": "layout",
-      "label": "Layout",
-      "default": "carousel",
-      "options": [
-        { "value": "carousel", "label": "One line that scrolls sideways" },
-        { "value": "grid", "label": "Several lines" }
-      ]
+      "type": "range",
+      "id": "lines",
+      "label": "Lines",
+      "min": 1,
+      "max": 4,
+      "step": 1,
+      "default": 1,
+      "info": "1: one line that scrolls sideways. 2 to 4: that many lines of four products, nothing to scroll (a phone shows two in a line, so twice as many lines)."
     },
     {
       "type": "range",
       "id": "limit",
-      "label": "Products (one line)",
+      "label": "Products when there is one line",
       "min": 4,
       "max": 12,
       "step": 1,
       "default": 12
-    },
-    {
-      "type": "range",
-      "id": "lines",
-      "label": "Lines (several lines)",
-      "min": 2,
-      "max": 4,
-      "step": 1,
-      "default": 3,
-      "info": "Four products in a line on a computer or tablet. A phone shows two in a line, so twice as many lines."
     },
     {
       "type": "collection",

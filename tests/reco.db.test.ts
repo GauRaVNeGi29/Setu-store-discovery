@@ -8,7 +8,7 @@ import { PrismaClient } from "@prisma/client";
 import { createElement, type ComponentType } from "react";
 import { renderToString } from "react-dom/server";
 import { createRoutesStub } from "react-router";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseBatch } from "../app/lib/ingest/schema";
 import { storeBatch } from "../app/lib/ingest/store.server";
 import { deleteCustomer, deleteShop, deleteVisitor, purgeExpired } from "../app/lib/privacy.server";
@@ -104,6 +104,13 @@ async function clear() {
   await db.visitor.deleteMany();
   await db.deletionLog.deleteMany();
 }
+
+// The app reads the clock itself in these tests (as it does in real use), so the
+// clock stands still at the moment the fixtures were written for. Without this
+// the visitors' interests faded a little more every day the tests were run,
+// until an expectation broke. Only the date is held; timers and the database run as usual.
+vi.useFakeTimers({ toFake: ["Date"], now: NOW.getTime() + 60 * MINUTE });
+afterAll(() => void vi.useRealTimers());
 
 beforeAll(async () => {
   await db.product.deleteMany();

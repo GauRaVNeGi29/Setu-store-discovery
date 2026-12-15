@@ -67,8 +67,8 @@ The "Setu Store Discovery" app embed must be on as well (it reports clicks).
 
 - **What to show** is automatic by default: Recommended for you on the home page, Similar products on
   product pages, Popular on collections, Goes well with this in the cart. Any list can be chosen instead.
-- **Layout**: one line that scrolls sideways (up to 12 products), or several lines (2 to 4 lines of four
-  products; a phone shows two in a line, so twice as many lines).
+- **Lines**: 1 is one line that scrolls sideways (up to 12 products); 2 to 4 is that many lines of four
+  products, with nothing to scroll (a phone shows two in a line, so twice as many lines).
 - **Fallback collection** (optional): its products are shown at once and stay if the app cannot be
   reached within 4 seconds. Without one the row hides in that case. An answer that comes later is still
   shown. The page never waits for the app.
