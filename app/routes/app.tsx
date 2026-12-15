@@ -23,6 +23,7 @@ export default function App() {
         <s-link href="/app">Tracking status</s-link>
         <s-link href="/app/catalogue">Catalogue</s-link>
         <s-link href="/app/visitors">Visitors</s-link>
+        <s-link href="/app/first-visit">First-time visitors</s-link>
       </s-app-nav>
       <Outlet />
     </AppProvider>

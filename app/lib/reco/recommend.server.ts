@@ -5,12 +5,14 @@
  *   the visitor's events (db) ├→ profile → ranked lists → answer (+ a log entry)
  *   products they ignored (db)┘
  *
- * Two small queries per request, run side by side. Everything else is in memory.
+ * Two small queries per request, run side by side. Everything else is in memory
+ * (the catalogue, and what the team set for first-time visitors).
  */
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { getCatalogue } from "./catalogue.server";
 import { DAY_MS, MAX_PROFILE_EVENTS, PROFILE_WINDOW_DAYS } from "./config";
+import { getFirstVisit } from "./first-visit.server";
 import { loadIgnored, logAnswer } from "./log.server";
 import { buildProfile, type EventRow, type Profile } from "./profile";
 import { recommend, type Placement, type Section, type SectionKey } from "./rank";
@@ -90,8 +92,9 @@ export async function recommendFor(db: PrismaClient, input: RecoInput): Promise<
   const { shop } = input;
   const visitorId = input.visitorId ?? null;
 
-  const [index, events, ignored] = await Promise.all([
+  const [index, firstVisit, events, ignored] = await Promise.all([
     getCatalogue(db, shop, now),
+    getFirstVisit(db, shop),
     loadEvents(db, shop, { visitorId, customerId: input.customerId }, now),
     visitorId ? loadIgnored(db, shop, visitorId, now) : [],
   ]);
@@ -108,6 +111,7 @@ export async function recommendFor(db: PrismaClient, input: RecoInput): Promise<
     sections: input.sections,
     limit: input.limit,
     seed: visitorId,
+    firstVisit,
   });
 
   let requestId: string | null = null;

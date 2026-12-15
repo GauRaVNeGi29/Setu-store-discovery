@@ -13,9 +13,11 @@ import { parseBatch } from "../app/lib/ingest/schema";
 import { storeBatch } from "../app/lib/ingest/store.server";
 import { deleteCustomer, deleteShop, deleteVisitor, purgeExpired } from "../app/lib/privacy.server";
 import { forgetCatalogue, getCatalogue, loadCatalogue, markCatalogueStale } from "../app/lib/reco/catalogue.server";
+import { forgetFirstVisit, getFirstVisit, saveFirstVisit } from "../app/lib/reco/first-visit.server";
 import { loadIgnored } from "../app/lib/reco/log.server";
-import { newVisitorPreview, recentVisitors, visitorPreview } from "../app/lib/reco/preview.server";
+import { firstVisitPage, newVisitorPreview, recentVisitors, visitorPreview } from "../app/lib/reco/preview.server";
 import { loadEvents, recommendFor } from "../app/lib/reco/recommend.server";
+import FirstVisitPage, { merge } from "../app/routes/app.first-visit";
 import VisitorPage from "../app/routes/app.visitors.$id";
 import VisitorsPage from "../app/routes/app.visitors._index";
 import { loader as recs } from "../app/routes/proxy.recs";
@@ -95,6 +97,8 @@ async function seedCatalogue() {
 }
 
 async function clear() {
+  await db.firstVisitList.deleteMany();
+  forgetFirstVisit();
   await db.recRequest.deleteMany();
   await db.visitor.deleteMany();
   await db.deletionLog.deleteMany();
@@ -317,8 +321,11 @@ describe("the recommendation log", () => {
     await purgeExpired(db, NOW);
     expect((await db.recRequest.findMany()).map((r) => r.createdAt)).toEqual([NOW]); // the 100-day-old answer is gone
 
+    await saveFirstVisit(db, SHOP, { heading: "Our favourites", productIds: [product_("Bubble Candle")] });
     await deleteShop(db, SHOP, "shop/redact");
     expect(await db.recRequest.count()).toBe(0);
+    expect(await db.firstVisitList.count()).toBe(0);
+    expect(await getFirstVisit(db, SHOP)).toBeNull(); // and not kept in memory either
     await seedCatalogue(); // the shop's catalogue copy went too: put it back for the tests that follow
   });
 });
@@ -405,6 +412,125 @@ describe("the Visitors pages", () => {
     expect(blank).toContain("Nothing yet.");
     expect(blank).toContain("Popular and new");
     expect(blank).not.toContain("What they would see on the page of");
+  });
+});
+
+describe("what the team sets for first-time visitors", () => {
+  const candle = product_("Bubble Candle");
+  const ring = product_("Turquoise Ring");
+  const bangle = product_("Brass Bangle Gold Plated");
+  function render(Page: ComponentType, data: unknown): string {
+    const Stub = createRoutesStub([{ id: "page", path: "/", Component: Page, loader: () => data, action: () => null }]);
+    return renderToString(createElement(Stub, { initialEntries: ["/"], hydrationData: { loaderData: { page: data } } }))
+      .replace(/<!--.*?-->/g, "")
+      .replace(/&amp;/g, "&")
+      .replace(/&quot;/g, '"')
+      .replace(/&#x27;/g, "'");
+  }
+
+  it("stores the heading and the products in their order, tidied up", async () => {
+    expect(await getFirstVisit(db, SHOP)).toBeNull();
+    const result = await saveFirstVisit(db, SHOP, {
+      heading: "  Our\tfavourites \n this week ",
+      productIds: [`gid://shopify/Product/${ring}`, candle, Number(bangle), ring], // as the picker gives them, as numbers, and one twice
+      fill: false,
+    });
+    expect(result).toEqual({ ok: true, saved: { heading: "Our favourites this week", productIds: [ring, candle, bangle], fill: false } });
+    expect(await getFirstVisit(db, SHOP)).toEqual({ heading: "Our favourites this week", productIds: [ring, candle, bangle], fill: false });
+    forgetFirstVisit(); // read from the table, not from memory
+    expect(await getFirstVisit(db, SHOP)).toEqual({ heading: "Our favourites this week", productIds: [ring, candle, bangle], fill: false });
+
+    // Saving again replaces everything; an empty heading and no products is the automatic row.
+    expect(await saveFirstVisit(db, SHOP, { heading: "", productIds: [] })).toEqual({ ok: true, saved: { heading: null, productIds: [], fill: true } });
+    expect(await db.firstVisitList.count()).toBe(1);
+  });
+
+  it("refuses what it cannot use, and keeps what was saved before", async () => {
+    await saveFirstVisit(db, SHOP, { heading: "Our favourites", productIds: [candle] });
+    for (const [input, message] of [
+      [null, "Nothing to save."],
+      ["text", "Nothing to save."],
+      [{ heading: "x".repeat(61), productIds: [] }, "at most 60 characters"],
+      [{ heading: "", productIds: "1,2" }, "could not be read"],
+      [{ heading: "", productIds: [candle, "not-a-product"] }, "could not be read"],
+      [{ heading: "", productIds: [candle, -5] }, "could not be read"],
+      [{ heading: "", productIds: Array.from({ length: 25 }, (_, i) => String(5000 + i)) }, "At most 24 products"],
+    ] as [unknown, string][]) {
+      const result = await saveFirstVisit(db, SHOP, input);
+      expect(result.ok, JSON.stringify(input)).toBe(false);
+      expect(result.ok === false && result.error).toContain(message);
+    }
+    expect(await getFirstVisit(db, SHOP)).toEqual({ heading: "Our favourites", productIds: [candle], fill: true });
+  });
+
+  it("gives the page the picks with a note on any that cannot be shown, and the row as visitors get it", async () => {
+    await db.product.update({ where: { shop_id: { shop: SHOP, id: BigInt(ring) } }, data: { available: false } });
+    try {
+      await saveFirstVisit(db, SHOP, { heading: "Our favourites", productIds: [candle, ring, "424242", bangle] });
+      const page = await firstVisitPage(db, SHOP);
+      expect(page).toMatchObject({ heading: "Our favourites", defaultHeading: "Popular and new", fill: true, maxPicks: 24, maxHeading: 60 });
+      expect(page.picks).toEqual([
+        { id: candle, title: product("Bubble Candle").title, vendor: product("Bubble Candle").vendor, state: "ok" },
+        { id: ring, title: product("Turquoise Ring").title, vendor: product("Turquoise Ring").vendor, state: "unavailable" },
+        { id: "424242", title: "Product 424242", vendor: "", state: "missing" },
+        { id: bangle, title: product("Brass Bangle Gold Plated").title, vendor: product("Brass Bangle Gold Plated").vendor, state: "ok" },
+      ]);
+      expect(page.preview.map((s) => [s.key, s.title])).toEqual([["for_you", "Our favourites"]]);
+      expect(page.preview[0].items.slice(0, 2).map((i) => i.id)).toEqual([candle, bangle]); // the two that can be shown
+      expect(() => JSON.stringify(page)).not.toThrow();
+      expect(await db.recRequest.count()).toBe(0); // looking does not write anything
+
+      const html = render(FirstVisitPage, { shop: SHOP, ...page });
+      for (const expected of [
+        "First-time visitors",
+        `value="Our favourites"`,
+        `placeholder="Popular and new"`,
+        "Products shown first (4 of at most 24)",
+        product("Bubble Candle").title,
+        "Not on sale right now",
+        "Not in the app's copy of the catalogue yet",
+        "Add or change products",
+        "Fill the remaining places automatically",
+        "What a first-time visitor gets on the home page now",
+        "Hand-picked",
+        "Picked by the team",
+        "Hand-picked products are shown as chosen",
+      ]) {
+        expect(html, expected).toContain(expected);
+      }
+      expect(html).toMatch(/<s-checkbox[^>]* checked=/); // filling is on
+      expect(html).not.toContain("not saved yet");
+      expect(html).not.toContain("undefined");
+    } finally {
+      await db.product.update({ where: { shop_id: { shop: SHOP, id: BigInt(ring) } }, data: { available: true } });
+    }
+
+    // Nothing set yet: an empty page that explains itself.
+    await db.firstVisitList.deleteMany();
+    forgetFirstVisit();
+    forgetCatalogue();
+    const empty = render(FirstVisitPage, { shop: SHOP, ...(await firstVisitPage(db, SHOP)) });
+    expect(empty).toContain("No products picked: the whole row is chosen automatically.");
+    expect(empty).toContain("Add products");
+    expect(empty).toContain("Popular and new");
+    expect(empty).not.toContain("Hand-picked");
+  });
+
+  it("turns the product picker's selection into the new list: order kept, new products at the end, unticked ones gone", () => {
+    const current = [
+      { id: "1", title: "One", vendor: "A", state: "ok" as const },
+      { id: "2", title: "Two", vendor: "B", state: "unavailable" as const },
+      { id: "3", title: "Three", vendor: "C", state: "ok" as const },
+    ];
+    const picked = (id: string, title: string) => ({ id: `gid://shopify/Product/${id}`, title, vendor: "V" });
+    expect(merge(current, [picked("9", "Nine"), picked("3", "Three"), picked("1", "One"), picked("7", "Seven")])).toEqual([
+      current[0],
+      current[2],
+      { id: "9", title: "Nine", vendor: "V", state: "new" },
+      { id: "7", title: "Seven", vendor: "V", state: "new" },
+    ]);
+    expect(merge(current, [])).toEqual([]);
+    expect(merge([], [picked("5", "Five")])).toEqual([{ id: "5", title: "Five", vendor: "V", state: "new" }]);
   });
 });
 
@@ -516,6 +642,41 @@ describe("GET /apps/setu-discovery/recs", () => {
     expect((await call(new Request(tampered.url.replace(PHONE, LAPTOP)))).status).toBe(400);
     expect((await call(proxied({ placement: "home" }, { shop: "q0zr1f-0m.myshopify.com" }))).status).toBe(403); // the live store
     expect(await db.recRequest.count()).toBe(0);
+  });
+
+  it("carries what the team set for first-time visitors: the heading and the picked products first, and the log says which were picked", async () => {
+    const [ring, candle, bangle] = [product_("Turquoise Ring"), product_("Bubble Candle"), product_("Brass Bangle Gold Plated")];
+    await saveFirstVisit(db, SHOP, { heading: `Our "favourites" & more`, productIds: [ring, candle, bangle] });
+
+    const body = await (await call(proxied({ render: "cards", placement: "home", list: "for_you", limit: "12" }))).text();
+    expect(body).toContain(`data-title="Our &quot;favourites&quot; &amp; more"`);
+    const handles = [...body.matchAll(/all_products\['(p-\d+)'\]/g)].map((m) => m[1]);
+    expect(handles).toHaveLength(12);
+    expect(handles.slice(0, 3)).toEqual([product("Turquoise Ring").handle, product("Bubble Candle").handle, product("Brass Bangle Gold Plated").handle]);
+
+    const requestId = /data-request-id="([0-9a-f-]{36})"/.exec(body)![1];
+    await expect.poll(() => db.recItem.count({ where: { requestId } })).toBe(12);
+    const logged = await db.recItem.findMany({ where: { requestId }, orderBy: { position: "asc" } });
+    expect(logged.slice(0, 3).map((item) => [String(item.productId), item.source])).toEqual([
+      [ring, "curated"],
+      [candle, "curated"],
+      [bangle, "curated"],
+    ]);
+    expect(logged.slice(3).every((item) => item.source === "popular" || item.source === "new")).toBe(true);
+
+    // The JSON answer carries it too.
+    const json = await (await call(proxied({ placement: "home" }))).json();
+    expect(json.sections[0]).toMatchObject({ key: "for_you", title: `Our "favourites" & more` });
+    expect(json.sections[0].items.slice(0, 3).map((item: { source: string }) => item.source)).toEqual(["curated", "curated", "curated"]);
+
+    // A visitor we know gets their own row, not the team's.
+    await silverEarringsVisit();
+    const known = await (await call(proxied({ render: "cards", placement: "home", list: "for_you", vid: PHONE, sid: uuid(9) }))).text();
+    expect(known).toContain(`data-title="Recommended for you"`);
+
+    // A change is live with the next request: no waiting for the five minutes in memory.
+    await saveFirstVisit(db, SHOP, { heading: "", productIds: [] });
+    expect(await (await call(proxied({ render: "cards", placement: "home", list: "for_you" }))).text()).toContain(`data-title="Popular and new"`);
   });
 });
 
